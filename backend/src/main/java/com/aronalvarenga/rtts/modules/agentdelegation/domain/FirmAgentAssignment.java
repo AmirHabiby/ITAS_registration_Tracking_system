@@ -20,7 +20,7 @@ public class FirmAgentAssignment extends AuditableEntity {
     private UUID firmDelegationId;
     @Column(name = "representative_profile_id", nullable = false)
     private UUID representativeProfileId;
-    @Column(name = "assigned_by_user_id", nullable = false)
+    @Column(name = "assigned_by_user_id")
     private UUID assignedByUserId;
     @Column(name = "assigned_at", nullable = false)
     private Instant assignedAt = Instant.now();

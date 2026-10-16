@@ -12,9 +12,10 @@ import {
   message,
 } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   assessmentService,
+  type AssessmentResult,
   type CandidateAttempt,
   type CandidateAttemptQuestion,
 } from "../../services/assessmentService";
@@ -26,7 +27,7 @@ type SaveStatus = "saved" | "unsaved" | "saving" | "error";
 function getErrorMessage(error: unknown, fallback: string) {
   if (typeof error === "object" && error !== null && "response" in error) {
     const response = (error as { response?: { status?: number; data?: { message?: string; detail?: string } } }).response;
-    if (response?.status === 401 || response?.status === 403) return "Your account is not authorized to access this attempt.";
+    if (response?.status === 401 || response?.status === 403) return "You are not authorized to access this attempt.";
     if (response?.status === 404) return "This attempt could not be found.";
     if (response?.status === 409) return response.data?.message ?? "This attempt is no longer active.";
     return response?.data?.message ?? response?.data?.detail ?? fallback;
@@ -34,13 +35,24 @@ function getErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function isNotFound(error: unknown) {
+  return typeof error === "object" && error !== null && "response" in error &&
+    (error as { response?: { status?: number } }).response?.status === 404;
+}
+
 export function RepresentativeAssessmentAttemptPage() {
   const { attemptId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const publicCourse = location.pathname.startsWith("/public/assessment-attempts/");
   const [searchParams] = useSearchParams();
   const returnTo = searchParams.get("returnTo");
-  const returnPath = returnTo?.startsWith("/representative/trainings/") ? returnTo : null;
+  const returnPath = returnTo?.startsWith(publicCourse ? "/public/trainings/" : "/representative/trainings/")
+    ? returnTo
+    : null;
+  const fallbackPath = publicCourse ? "/public/trainings" : "/representative/assessments";
   const [attempt, setAttempt] = useState<CandidateAttempt | null>(null);
+  const [releasedResult, setReleasedResult] = useState<AssessmentResult | null>(null);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const answersRef = useRef<Record<string, Answer>>({});
   const dirtyQuestions = useRef(new Set<string>());
@@ -74,9 +86,19 @@ export function RepresentativeAssessmentAttemptPage() {
   const loadAttempt = useCallback(async () => {
     if (!attemptId) return;
     try {
-      const response = await assessmentService.resumeAttempt(attemptId);
+      const response = publicCourse
+        ? await assessmentService.resumePublicAttempt(attemptId)
+        : await assessmentService.resumeAttempt(attemptId);
       const current = response.data;
       setAttempt(current);
+      setReleasedResult(null);
+      if (publicCourse && current.status !== "IN_PROGRESS") {
+        try {
+          setReleasedResult((await assessmentService.getPublicReleasedResult(attemptId)).data);
+        } catch (resultError) {
+          if (!isNotFound(resultError)) throw resultError;
+        }
+      }
       const initial = Object.fromEntries(current.questions.map((question) => [
         question.id,
         { selectedOptionId: question.selectedOptionId, responseText: question.responseText },
@@ -91,7 +113,7 @@ export function RepresentativeAssessmentAttemptPage() {
     } finally {
       setLoading(false);
     }
-  }, [attemptId]);
+  }, [attemptId, publicCourse]);
 
   useEffect(() => { void loadAttempt(); }, [loadAttempt]);
 
@@ -104,7 +126,9 @@ export function RepresentativeAssessmentAttemptPage() {
       if (!answer) return;
       setSaveStatuses((current) => ({ ...current, [questionId]: "saving" }));
       try {
-        const result = await assessmentService.saveAnswer(attemptId, questionId, answer);
+        const result = publicCourse
+          ? await assessmentService.savePublicAnswer(attemptId, questionId, answer)
+          : await assessmentService.saveAnswer(attemptId, questionId, answer);
         syncTimer(result.data);
         setSaveStatuses((current) => ({ ...current, [questionId]: "saved" }));
       } catch (saveError) {
@@ -118,7 +142,7 @@ export function RepresentativeAssessmentAttemptPage() {
     });
     saveChains.current.set(questionId, currentSave);
     return currentSave;
-  }, [attemptId, syncTimer]);
+  }, [attemptId, publicCourse, syncTimer]);
 
   function queueSave(questionId: string, answer: Answer) {
     answersRef.current = { ...answersRef.current, [questionId]: answer };
@@ -179,15 +203,20 @@ export function RepresentativeAssessmentAttemptPage() {
     setSubmitting(true);
     try {
       await flushPendingSaves();
-      const result = await assessmentService.submitAttempt(attemptId);
+      const result = publicCourse
+        ? await assessmentService.submitPublicAttempt(attemptId)
+        : await assessmentService.submitAttempt(attemptId);
       syncTimer(result.data);
       setAttempt(result.data);
+      setReleasedResult(null);
       setSubmitModalOpen(false);
       message.success(result.data.status === "EXPIRED" ? "The deadline passed. Your attempt is closed." : "Assessment submitted.");
     } catch (submitError) {
       setError(getErrorMessage(submitError, "Unable to submit. Your saved answers remain available; please retry."));
       try {
-        const latest = await assessmentService.resumeAttempt(attemptId);
+        const latest = publicCourse
+          ? await assessmentService.resumePublicAttempt(attemptId)
+          : await assessmentService.resumeAttempt(attemptId);
         syncTimer(latest.data);
         if (latest.data.status !== "IN_PROGRESS") setAttempt(latest.data);
       } catch {
@@ -200,7 +229,7 @@ export function RepresentativeAssessmentAttemptPage() {
   }
 
   if (loading) return <Card loading />;
-  if (!attempt) return <Alert type="error" showIcon message={error ?? "Attempt unavailable."} action={<Button onClick={() => navigate(returnPath ?? "/representative/assessments")}>{returnPath ? "Back to course materials" : "Back to assessments"}</Button>} />;
+  if (!attempt) return <Alert type="error" showIcon message={error ?? "Attempt unavailable."} action={<Button onClick={() => navigate(returnPath ?? fallbackPath)}>{returnPath ? "Back to course materials" : publicCourse ? "Back to public trainings" : "Back to assessments"}</Button>} />;
 
   const current = [...attempt.questions].sort((a, b) => a.displayOrder - b.displayOrder)[currentIndex];
   const remaining = Math.max(0, secondsAtSync.current - Math.floor((now - syncAt.current) / 1000));
@@ -223,9 +252,26 @@ export function RepresentativeAssessmentAttemptPage() {
             ? "The server closed this attempt at the deadline. Unanswered questions were left blank."
             : "Your answers have been submitted and are immutable. The result will appear here after it is released."}
         />
+        {releasedResult && (
+          <Alert
+            style={{ marginTop: 16 }}
+            showIcon
+            type={releasedResult.passed ? "success" : "warning"}
+            message={`${releasedResult.passed ? "Passed" : "Not passed"} · ${releasedResult.percentage}%`}
+            description={`Score: ${releasedResult.awardedMarks}/${releasedResult.maximumMarks}`}
+          />
+        )}
         {error && <Alert style={{ marginTop: 16 }} type="error" showIcon message={error} />}
-        <Button style={{ marginTop: 16 }} onClick={() => navigate(returnPath ?? "/representative/assessments")}>
-          {returnPath ? "Back to course materials" : "View attempt history"}
+        {publicCourse && !releasedResult && (
+          <Button
+            style={{ marginTop: 16 }}
+            onClick={() => void loadAttempt()}
+          >
+            Check for released result
+          </Button>
+        )}
+        <Button style={{ marginTop: 16 }} onClick={() => navigate(returnPath ?? fallbackPath)}>
+          {returnPath ? "Back to course materials" : publicCourse ? "Back to public trainings" : "View attempt history"}
         </Button>
       </Card>
     );

@@ -108,13 +108,12 @@ public class AssessmentGradingService {
                     gradedCount++;
                 }
             }
-            Representative representative = representativeRepository
-                .findById(attempt.getEnrollment().getRepresentativeId()).orElse(null);
+            String candidateName = candidateName(attempt);
             queue.add(new InstituteGradingQueueItemDto(
                 attempt.getId(),
                 attempt.getAssessment().getId(),
                 attempt.getAssessment().getTitle(),
-                representative == null ? "Unavailable representative" : representative.getFullName(),
+                candidateName,
                 attempt.getAttemptNumber(),
                 attempt.getStatus().name(),
                 attempt.getSubmittedAt(),
@@ -146,13 +145,12 @@ public class AssessmentGradingService {
             AssessmentResultRecord finalResult = resultRepository
                 .findFirstByAttempt_IdAndFinalResultTrueOrderByGradingRevisionDesc(attempt.getId()).orElse(null);
             AssessmentResultRecord displayedResult = release == null ? finalResult : release.getResult();
-            Representative representative = representativeRepository
-                .findById(attempt.getEnrollment().getRepresentativeId()).orElse(null);
+            String candidateName = candidateName(attempt);
             completed.add(new InstituteCompletedAttemptDto(
                 attempt.getId(),
                 attempt.getAssessment().getId(),
                 attempt.getAssessment().getTitle(),
-                representative == null ? "Unavailable representative" : representative.getFullName(),
+                candidateName,
                 attempt.getAttemptNumber(),
                 attempt.getStatus().name(),
                 attempt.getSubmittedAt(),
@@ -191,12 +189,12 @@ public class AssessmentGradingService {
                 question.getPoints(),
                 latest == null ? null : latest.getAwardedMarks(),
                 latest == null ? null : latest.getFeedback(),
-                latest == null ? null : latest.getGrader().getId(),
+                latest == null || latest.getGrader() == null ? null : latest.getGrader().getId(),
                 latest == null ? null : latest.getGradedAt(),
                 history.stream().map(grade -> new InstituteWrittenGradingDto.GradeHistoryDto(
                     grade.getAwardedMarks(),
                     grade.getFeedback(),
-                    grade.getGrader().getId(),
+                    grade.getGrader() == null ? null : grade.getGrader().getId(),
                     grade.getGradedAt())).toList()));
         }
         return new InstituteWrittenGradingDto(attemptId, attempt.getStatus().name(), List.copyOf(answers));
@@ -327,7 +325,9 @@ public class AssessmentGradingService {
         AssessmentResultRecord result,
         Instant assessedAt
     ) {
-        if (attempt.getAssessment().getWeekNumber() != null || !result.isPassed()) {
+        if (attempt.getPublicTrainingEnrollment() != null
+            || attempt.getAssessment().getWeekNumber() != null
+            || !result.isPassed()) {
             return;
         }
         var enrollment = attempt.getEnrollment();
@@ -374,6 +374,28 @@ public class AssessmentGradingService {
         AssessmentResultRelease release = releaseRepository.findFirstByAttempt_IdOrderByReleaseNumberDesc(attemptId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Result has not been released"));
         return toDto(attempt, release.getResult(), release.getReleasedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public AssessmentResultDto getReleasedPublicCandidateResult(UUID publicTraineeId, UUID attemptId) {
+        AssessmentAttempt attempt = attemptRepository.findById(attemptId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Assessment attempt not found"));
+        if (attempt.getPublicTrainingEnrollment() == null
+            || !attempt.getPublicTrainingEnrollment().getPublicTraineeId().equals(publicTraineeId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Assessment attempt not found");
+        }
+        AssessmentResultRelease release = releaseRepository.findFirstByAttempt_IdOrderByReleaseNumberDesc(attemptId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Result has not been released"));
+        return toDto(attempt, release.getResult(), release.getReleasedAt());
+    }
+
+    private String candidateName(AssessmentAttempt attempt) {
+        if (attempt.getPublicTrainingEnrollment() != null) {
+            return "Public trainee " + attempt.getPublicTrainingEnrollment().getPublicTraineeId();
+        }
+        Representative representative = representativeRepository
+            .findById(attempt.getEnrollment().getRepresentativeId()).orElse(null);
+        return representative == null ? "Unavailable representative" : representative.getFullName();
     }
 
     private AssessmentResultDto toDto(

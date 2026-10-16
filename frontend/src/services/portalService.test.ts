@@ -50,6 +50,39 @@ describe("portalService", () => {
     );
   });
 
+  it("loads public trainee course progress with the public trainee id", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn().mockReturnValue("public-trainee-id"),
+      setItem: vi.fn(),
+    });
+    vi.mocked(apiClient.get).mockResolvedValue({ data: {} } as never);
+
+    await portalService.getPublicTrainingProgress("training-id");
+
+    expect(apiClient.get).toHaveBeenCalledWith(
+      "/api/public/trainings/training-id/materials/progress",
+      { headers: { "X-Public-Trainee-Id": "public-trainee-id" } },
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("marks public trainee materials complete with the public trainee id", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn().mockReturnValue("public-trainee-id"),
+      setItem: vi.fn(),
+    });
+    vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+
+    await portalService.completePublicTrainingMaterial("training-id", "material-id");
+
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/public/trainings/training-id/materials/material-id/complete",
+      null,
+      { headers: { "X-Public-Trainee-Id": "public-trainee-id" } },
+    );
+    vi.unstubAllGlobals();
+  });
+
   it("submits a representative training request", async () => {
     vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
 
@@ -59,6 +92,16 @@ describe("portalService", () => {
       "/api/representatives/me/training-requests",
       { trainingId: "training-id", representativeId: "representative-id" },
     );
+  });
+
+  it("downloads a representative certificate as a PDF blob", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: new Blob() } as never);
+
+    await portalService.downloadCertificate("training-id");
+
+    expect(apiClient.get).toHaveBeenCalledWith("/api/certificates/training-id", {
+      responseType: "blob",
+    });
   });
 
   it("deletes an institute training", async () => {

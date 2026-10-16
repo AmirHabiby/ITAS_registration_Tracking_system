@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Row, Space, Statistic, Table, Tag, message } from "antd";
+import { Alert, Button, Card, Col, Popconfirm, Row, Space, Statistic, Table, Tag, message } from "antd";
 import { useEffect, useState } from "react";
 import { apiClient } from "../../services/apiClient";
 import { portalService, type User } from "../../services/portalService";
@@ -15,11 +15,21 @@ const userPageMetricKeys = [
   "pendingRequests",
 ] as const satisfies readonly (keyof AdminDashboardMetrics)[];
 
+function deleteErrorMessage(error: unknown) {
+  if (typeof error === "object" && error !== null && "response" in error) {
+    const response = (error as { response?: { data?: { message?: string; detail?: string } } }).response;
+    if (response?.data?.detail) return response.data.detail;
+    if (response?.data?.message) return response.data.message;
+  }
+  return "Unable to delete user.";
+}
+
 export function AdminUsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [metrics, setMetrics] = useState<AdminDashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
 
@@ -63,6 +73,19 @@ export function AdminUsersPage() {
     }
   }
 
+  async function deleteUser(user: User) {
+    setDeletingId(user.id);
+    try {
+      await portalService.deleteUser(user.id);
+      message.success(`User "${user.username}" and their associated account data were deleted.`);
+      await loadUsers();
+    } catch (error) {
+      message.error(deleteErrorMessage(error));
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       {metricsError && <Alert message={metricsError} type="error" showIcon />}
@@ -93,7 +116,30 @@ export function AdminUsersPage() {
         { title: "Display name", dataIndex: "displayName" },
         { title: "Role", render: (_, user) => <Tag>{user.role}</Tag> },
         { title: "Status", render: (_, user) => <Tag color={user.enabled ? "green" : "red"}>{user.enabled ? "Enabled" : "Disabled"}</Tag> },
-        { title: "Action", render: (_, user) => <Button loading={updatingId === user.id} disabled={updatingId !== null} onClick={() => void setEnabled(user, !user.enabled)}>{updatingId === user.id ? (user.enabled ? "Deactivating..." : "Activating...") : user.enabled ? "Deactivate account" : "Activate account"}</Button> },
+        { title: "Action", render: (_, user) => (
+          <Space>
+            <Button
+              loading={updatingId === user.id}
+              disabled={updatingId !== null || deletingId !== null}
+              onClick={() => void setEnabled(user, !user.enabled)}
+            >
+              {updatingId === user.id ? (user.enabled ? "Deactivating..." : "Activating...") : user.enabled ? "Deactivate account" : "Activate account"}
+            </Button>
+            <Popconfirm
+              title={`Delete ${user.username}?`}
+              description="This permanently deletes the account and its associated profile data, enrollments, and delegations."
+              okText="Delete"
+              okButtonProps={{ danger: true, loading: deletingId === user.id }}
+              cancelButtonProps={{ disabled: deletingId !== null }}
+              onConfirm={() => deleteUser(user)}
+              disabled={updatingId !== null || deletingId !== null}
+            >
+              <Button danger loading={deletingId === user.id} disabled={updatingId !== null || deletingId !== null}>
+                Delete
+              </Button>
+            </Popconfirm>
+          </Space>
+        ) },
       ]} />
     </Space>
   );

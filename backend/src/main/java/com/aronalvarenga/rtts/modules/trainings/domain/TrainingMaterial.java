@@ -20,7 +20,7 @@ public class TrainingMaterial extends AuditableEntity {
     @Column(name = "training_id", nullable = false)
     private UUID trainingId;
 
-    @Column(name = "uploaded_by_user_id", nullable = false)
+    @Column(name = "uploaded_by_user_id")
     private UUID uploadedByUserId;
 
     @Column(nullable = false, length = 180)

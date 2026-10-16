@@ -24,7 +24,7 @@ public class AssessmentResult extends AuditableEntity {
     @Column(name = "training_enrollment_id", nullable = false)
     private UUID trainingEnrollmentId;
 
-    @Column(name = "submitted_by_user_id", nullable = false)
+    @Column(name = "submitted_by_user_id")
     private UUID submittedByUserId;
 
     @Column(nullable = false, precision = 5, scale = 2)

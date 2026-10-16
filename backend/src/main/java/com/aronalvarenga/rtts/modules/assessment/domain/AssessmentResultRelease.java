@@ -40,9 +40,8 @@ public class AssessmentResultRelease extends AuditableEntity {
     @JoinColumn(name = "result_id", nullable = false, updatable = false)
     private AssessmentResultRecord result;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "released_by_user_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "released_by_user_id", updatable = false)
     private UserAccount releasedBy;
 
     @NotNull

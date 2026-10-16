@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -85,6 +88,11 @@ public class AdminController {
     @GetMapping("/users")
     public List<UserResponseDto> listUsers() {
         return adminService.listUsers().stream().map(UserMapper::toDto).toList();
+    }
+
+    @DeleteMapping("/users/{id}")
+    public void deleteUser(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        adminService.deleteUser(id, jwt.getSubject());
     }
 
     @PatchMapping("/users/{id}/activate")

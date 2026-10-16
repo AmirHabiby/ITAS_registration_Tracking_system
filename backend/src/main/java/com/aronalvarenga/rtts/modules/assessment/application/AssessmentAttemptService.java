@@ -23,17 +23,24 @@ import com.aronalvarenga.rtts.modules.assessment.domain.AttemptQuestionSnapshot;
 import com.aronalvarenga.rtts.modules.assessment.domain.AttemptQuestionSnapshotRepository;
 import com.aronalvarenga.rtts.modules.assessment.domain.OnlineAssessment;
 import com.aronalvarenga.rtts.modules.assessment.domain.OnlineAssessmentRepository;
+import com.aronalvarenga.rtts.modules.publictraining.domain.PublicTrainingEnrollment;
+import com.aronalvarenga.rtts.modules.publictraining.domain.PublicTrainingEnrollmentRepository;
 import com.aronalvarenga.rtts.modules.assessment.web.AssessmentAnswerRequest;
 import com.aronalvarenga.rtts.modules.assessment.web.AssessmentResultDto;
 import com.aronalvarenga.rtts.modules.assessment.web.CandidateAssessmentAvailabilityDto;
 import com.aronalvarenga.rtts.modules.assessment.web.CandidateAttemptHistoryDto;
 import com.aronalvarenga.rtts.modules.assessment.web.CandidateAttemptDto;
+import com.aronalvarenga.rtts.modules.assessment.web.PublicFinalAssessmentDto;
 import com.aronalvarenga.rtts.modules.enrollments.domain.Enrollment;
 import com.aronalvarenga.rtts.modules.enrollments.domain.EnrollmentRepository;
 import com.aronalvarenga.rtts.modules.enrollments.domain.EnrollmentStatus;
 import com.aronalvarenga.rtts.modules.representatives.domain.Representative;
 import com.aronalvarenga.rtts.modules.representatives.domain.RepresentativeRepository;
 import com.aronalvarenga.rtts.modules.representative.application.RepresentativeTrainingMaterialService;
+import com.aronalvarenga.rtts.modules.trainings.domain.Training;
+import com.aronalvarenga.rtts.modules.trainings.domain.TrainingAccessType;
+import com.aronalvarenga.rtts.modules.trainings.domain.TrainingRepository;
+import com.aronalvarenga.rtts.modules.trainings.domain.TrainingStatus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
@@ -66,6 +73,8 @@ public class AssessmentAttemptService {
     private final AttemptQuestionSnapshotRepository questionSnapshotRepository;
     private final AttemptOptionSnapshotRepository optionSnapshotRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final PublicTrainingEnrollmentRepository publicEnrollmentRepository;
+    private final TrainingRepository trainingRepository;
     private final RepresentativeRepository representativeRepository;
     private final UserAccountRepository userAccountRepository;
     private final RepresentativeTrainingMaterialService trainingMaterialService;
@@ -82,6 +91,8 @@ public class AssessmentAttemptService {
         AttemptQuestionSnapshotRepository questionSnapshotRepository,
         AttemptOptionSnapshotRepository optionSnapshotRepository,
         EnrollmentRepository enrollmentRepository,
+        PublicTrainingEnrollmentRepository publicEnrollmentRepository,
+        TrainingRepository trainingRepository,
         RepresentativeRepository representativeRepository,
         UserAccountRepository userAccountRepository,
         RepresentativeTrainingMaterialService trainingMaterialService,
@@ -96,6 +107,8 @@ public class AssessmentAttemptService {
         this.questionSnapshotRepository = questionSnapshotRepository;
         this.optionSnapshotRepository = optionSnapshotRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.publicEnrollmentRepository = publicEnrollmentRepository;
+        this.trainingRepository = trainingRepository;
         this.representativeRepository = representativeRepository;
         this.userAccountRepository = userAccountRepository;
         this.trainingMaterialService = trainingMaterialService;
@@ -146,6 +159,131 @@ public class AssessmentAttemptService {
                 assessment.getAvailableUntil()));
         }
         return List.copyOf(eligible);
+    }
+
+    @Transactional
+    public List<PublicFinalAssessmentDto> listPublicFinalAssessments(
+        UUID publicTraineeId,
+        UUID trainingId
+    ) {
+        PublicTrainingEnrollment enrollment = requirePublicEnrollment(publicTraineeId, trainingId, false);
+        Instant now = clock.instant();
+        List<PublicFinalAssessmentDto> assessments = new ArrayList<>();
+        for (OnlineAssessment assessment : assessmentRepository
+            .findByTraining_IdAndStatusOrderByCreatedAtDesc(trainingId, AssessmentStatus.PUBLISHED)) {
+            if (assessment.getWeekNumber() != null) {
+                continue;
+            }
+            expireActivePublicIfPastDeadline(assessment.getId(), enrollment.getId(), now);
+            AssessmentAttempt active = attemptRepository
+                .findFirstByAssessment_IdAndPublicTrainingEnrollment_IdAndStatus(
+                    assessment.getId(), enrollment.getId(), AssessmentAttemptStatus.IN_PROGRESS)
+                .orElse(null);
+            long attemptsUsed = attemptRepository.countByAssessment_IdAndPublicTrainingEnrollment_Id(
+                assessment.getId(), enrollment.getId());
+            List<AssessmentAttempt> previousAttempts = attemptRepository
+                .findByPublicTrainingEnrollment_IdOrderByStartedAtDesc(enrollment.getId()).stream()
+                .filter(attempt -> attempt.getAssessment().getId().equals(assessment.getId()))
+                .toList();
+            assessments.add(new PublicFinalAssessmentDto(
+                assessment.getId(),
+                trainingId,
+                assessment.getTitle(),
+                assessment.getInstructions(),
+                assessment.getVersionNumber(),
+                assessment.getDurationMinutes(),
+                assessment.getAttemptLimit(),
+                attemptsUsed,
+                active == null ? null : active.getId(),
+                previousAttempts.isEmpty() ? null : previousAttempts.getFirst().getId(),
+                active != null || (isAvailable(assessment, now) && attemptsUsed < assessment.getAttemptLimit()),
+                assessment.getAvailableFrom(),
+                assessment.getAvailableUntil()));
+        }
+        return List.copyOf(assessments);
+    }
+
+    @Transactional
+    public CandidateAttemptDto startPublic(UUID publicTraineeId, UUID trainingId, UUID assessmentId) {
+        PublicTrainingEnrollment enrollment = requirePublicEnrollment(publicTraineeId, trainingId, true);
+        OnlineAssessment assessment = assessmentRepository.findByIdForUpdate(assessmentId)
+            .filter(candidate -> candidate.getTraining().getId().equals(trainingId))
+            .orElseThrow(() -> notFound("Assessment not found"));
+        if (assessment.getStatus() != AssessmentStatus.PUBLISHED || assessment.getWeekNumber() != null) {
+            throw notFound("Final assessment not found");
+        }
+
+        Instant now = clock.instant();
+        expireActivePublicIfPastDeadline(assessmentId, enrollment.getId(), now);
+        AssessmentAttempt active = attemptRepository
+            .findFirstByAssessment_IdAndPublicTrainingEnrollment_IdAndStatus(
+                assessmentId, enrollment.getId(), AssessmentAttemptStatus.IN_PROGRESS)
+            .orElse(null);
+        if (active != null) {
+            return toDto(active, now);
+        }
+        if (!isAvailable(assessment, now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Assessment is not currently available");
+        }
+        long attemptsUsed = attemptRepository.countByAssessment_IdAndPublicTrainingEnrollment_Id(
+            assessmentId, enrollment.getId());
+        if (attemptsUsed >= assessment.getAttemptLimit()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Assessment attempt limit has been reached");
+        }
+        AssessmentAttempt attempt = attemptRepository.saveAndFlush(
+            new AssessmentAttempt(assessment, enrollment, Math.toIntExact(attemptsUsed + 1), now));
+        persistOrderSnapshot(attempt, assessment);
+        return toDto(attempt, now);
+    }
+
+    @Transactional
+    public CandidateAttemptDto resumePublic(UUID publicTraineeId, UUID attemptId) {
+        AssessmentAttempt attempt = ownedPublicAttemptForUpdate(publicTraineeId, attemptId);
+        expireIfPastDeadline(attempt, clock.instant());
+        return toDto(attempt, clock.instant());
+    }
+
+    @Transactional
+    public CandidateAttemptDto savePublicAnswer(
+        UUID publicTraineeId,
+        UUID attemptId,
+        UUID questionId,
+        AssessmentAnswerRequest request
+    ) {
+        AssessmentAttempt attempt = ownedPublicAttemptForUpdate(publicTraineeId, attemptId);
+        Instant now = clock.instant();
+        expireIfPastDeadline(attempt, now);
+        if (attempt.getStatus() == AssessmentAttemptStatus.EXPIRED) {
+            return toDto(attempt, now);
+        }
+        requireInProgress(attempt);
+        AttemptQuestionSnapshot questionSnapshot = questionSnapshotRepository
+            .findByAttempt_IdOrderByDisplayOrderAsc(attemptId).stream()
+            .filter(snapshot -> snapshot.getQuestion().getId().equals(questionId))
+            .findFirst()
+            .orElseThrow(() -> notFound("Question is not part of this attempt"));
+        AssessmentQuestion question = questionSnapshot.getQuestion();
+        AssessmentOption selectedOption = validateAnswerShape(attemptId, question, request);
+        AssessmentAttemptAnswer answer = answerRepository
+            .findByAttempt_IdAndQuestion_Id(attemptId, questionId)
+            .orElseGet(() -> new AssessmentAttemptAnswer(attempt, question, null));
+        answer.update(selectedOption, request.responseText(), now);
+        answerRepository.save(answer);
+        return toDto(attempt, now);
+    }
+
+    @Transactional
+    public CandidateAttemptDto submitPublic(UUID publicTraineeId, UUID attemptId) {
+        AssessmentAttempt attempt = ownedPublicAttemptForUpdate(publicTraineeId, attemptId);
+        Instant now = clock.instant();
+        expireIfPastDeadline(attempt, now);
+        if (attempt.getStatus() != AssessmentAttemptStatus.IN_PROGRESS) {
+            return toDto(attempt, now);
+        }
+        attempt.submit(now);
+        attemptRepository.save(attempt);
+        recordObjectiveResult(attempt, now);
+        return toDto(attempt, now);
     }
 
     @Transactional(readOnly = true)
@@ -357,10 +495,44 @@ public class AssessmentAttemptService {
         Representative representative = getRepresentative(userId);
         AssessmentAttempt attempt = attemptRepository.findByIdForUpdate(attemptId)
             .orElseThrow(() -> notFound("Assessment attempt not found"));
-        if (!attempt.getEnrollment().getRepresentativeId().equals(representative.getId())) {
+        if (attempt.getEnrollment() == null
+            || !attempt.getEnrollment().getRepresentativeId().equals(representative.getId())) {
             throw notFound("Assessment attempt not found");
         }
         return attempt;
+    }
+
+    private AssessmentAttempt ownedPublicAttemptForUpdate(UUID publicTraineeId, UUID attemptId) {
+        AssessmentAttempt attempt = attemptRepository.findByIdForUpdate(attemptId)
+            .orElseThrow(() -> notFound("Assessment attempt not found"));
+        if (attempt.getPublicTrainingEnrollment() == null
+            || !attempt.getPublicTrainingEnrollment().getPublicTraineeId().equals(publicTraineeId)) {
+            throw notFound("Assessment attempt not found");
+        }
+        requirePublicTraining(attempt.getTrainingId());
+        return attempt;
+    }
+
+    private PublicTrainingEnrollment requirePublicEnrollment(
+        UUID publicTraineeId,
+        UUID trainingId,
+        boolean lock
+    ) {
+        requirePublicTraining(trainingId);
+        return (lock
+            ? publicEnrollmentRepository.findByPublicTraineeIdAndTrainingIdForUpdate(publicTraineeId, trainingId)
+            : publicEnrollmentRepository.findByPublicTraineeIdAndTrainingId(publicTraineeId, trainingId))
+            .orElseThrow(() -> forbidden("You must be enrolled in this public training"));
+    }
+
+    private void requirePublicTraining(UUID trainingId) {
+        Training training = trainingRepository.findById(trainingId)
+            .orElseThrow(() -> notFound("Public training not found"));
+        if (!training.isActive()
+            || training.getAccessType() != TrainingAccessType.PUBLIC
+            || training.getStatus() != TrainingStatus.PUBLISHED) {
+            throw notFound("Public training not found");
+        }
     }
 
     private Representative getRepresentative(UUID userId) {
@@ -386,6 +558,13 @@ public class AssessmentAttemptService {
 
     private void expireActiveIfPastDeadline(UUID assessmentId, UUID enrollmentId, Instant now) {
         attemptRepository.findFirstByAssessment_IdAndEnrollment_IdAndStatus(
+            assessmentId, enrollmentId, AssessmentAttemptStatus.IN_PROGRESS)
+            .ifPresent(attempt -> attemptRepository.findByIdForUpdate(attempt.getId())
+                .ifPresent(lockedAttempt -> expireIfPastDeadline(lockedAttempt, now)));
+    }
+
+    private void expireActivePublicIfPastDeadline(UUID assessmentId, UUID enrollmentId, Instant now) {
+        attemptRepository.findFirstByAssessment_IdAndPublicTrainingEnrollment_IdAndStatus(
             assessmentId, enrollmentId, AssessmentAttemptStatus.IN_PROGRESS)
             .ifPresent(attempt -> attemptRepository.findByIdForUpdate(attempt.getId())
                 .ifPresent(lockedAttempt -> expireIfPastDeadline(lockedAttempt, now)));

@@ -172,12 +172,14 @@ export type RepresentativeTrainingProgress = {
 };
 
 export type SystemAnnouncement = {
+  id: string;
   text: string;
+  createdAt: string;
 };
 
 const publicTraineeStorageKey = 'rtts.publicTraineeId';
 
-function getPublicTraineeId() {
+export function getPublicTraineeId() {
   const storedId = localStorage.getItem(publicTraineeStorageKey);
   if (storedId) return storedId;
   const traineeId = crypto.randomUUID();
@@ -187,9 +189,11 @@ function getPublicTraineeId() {
 
 export const portalService = {
   getSystemAnnouncement: () =>
-    apiClient.get<SystemAnnouncement>('/api/dashboard/announcement'),
-  updateSystemAnnouncement: (text: string) =>
-    apiClient.put<SystemAnnouncement>('/api/dashboard/announcement', { text }),
+    apiClient.get<SystemAnnouncement[]>('/api/dashboard/announcement'),
+  createSystemAnnouncement: (text: string) =>
+    apiClient.post<SystemAnnouncement>('/api/dashboard/announcement', { text }),
+  deleteSystemAnnouncement: (id: string) =>
+    apiClient.delete<void>(`/api/dashboard/announcement/${id}`),
   getTraining: (trainingId: string) =>
     apiClient.get<Training>(`/api/trainings/${trainingId}`),
   listAvailableTrainings: () => apiClient.get<Training[]>('/api/representatives/me/trainings'),
@@ -210,6 +214,8 @@ export const portalService = {
     }),
   listMyRequests: () => apiClient.get<TrainingRequest[]>('/api/representatives/me/training-requests'),
   listMyResults: () => apiClient.get<RepresentativeResult[]>('/api/representatives/me/results'),
+  downloadCertificate: (trainingId: string) =>
+    apiClient.get<Blob>(`/api/certificates/${trainingId}`, { responseType: 'blob' }),
 
   listDelegatorRequests: (pending = false) =>
     apiClient.get<TrainingRequest[]>(
@@ -228,6 +234,7 @@ export const portalService = {
   revokeFirm: (id: string) => apiClient.patch<FirmDelegation>(`/api/delegators/me/firms/${id}/revoke`),
 
   listUsers: () => apiClient.get<User[]>('/api/admin/users'),
+  deleteUser: (id: string) => apiClient.delete(`/api/admin/users/${id}`),
   setUserEnabled: (id: string, enabled: boolean) =>
     apiClient.patch<User>(`/api/admin/users/${id}/${enabled ? 'activate' : 'deactivate'}`),
   createRepresentative: (body: Record<string, unknown>, image?: File) => {
@@ -346,6 +353,17 @@ export const portalService = {
     apiClient.get<TrainingMaterial[]>(`/api/public/trainings/${trainingId}/materials`, {
       headers: { 'X-Public-Trainee-Id': getPublicTraineeId() },
     }),
+  getPublicTrainingProgress: (trainingId: string) =>
+    apiClient.get<RepresentativeTrainingProgress>(
+      `/api/public/trainings/${trainingId}/materials/progress`,
+      { headers: { 'X-Public-Trainee-Id': getPublicTraineeId() } },
+    ),
+  completePublicTrainingMaterial: (trainingId: string, materialId: string) =>
+    apiClient.post<RepresentativeTrainingProgress>(
+      `/api/public/trainings/${trainingId}/materials/${materialId}/complete`,
+      null,
+      { headers: { 'X-Public-Trainee-Id': getPublicTraineeId() } },
+    ),
   listStaffTrainings: () => apiClient.get<Training[]>('/api/staff/trainings'),
   accessStaffTraining: (body: { name: string; department: string; trainingPassword: string }) =>
     apiClient.post<Training>('/api/staff/trainings/access', body),

@@ -1,7 +1,8 @@
-import { Alert, Button, Calendar, Card, Col, Input, Row, Statistic, message } from "antd";
+import { DeleteOutlined } from "@ant-design/icons";
+import { Alert, Button, Calendar, Card, Col, Input, List, Row, Statistic, message } from "antd";
 import { useEffect, useState } from "react";
 import { apiClient } from "../../services/apiClient";
-import { portalService } from "../../services/portalService";
+import { portalService, type SystemAnnouncement } from "../../services/portalService";
 
 type Dashboard = {
   totalRepresentatives: number;
@@ -30,9 +31,11 @@ const monthlyActiveUsers = [
 
 export function AdminDashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
-  const [announcementText, setAnnouncementText] = useState("");
+  const [announcements, setAnnouncements] = useState<SystemAnnouncement[]>([]);
+  const [announcementDraft, setAnnouncementDraft] = useState("");
   const [announcementLoading, setAnnouncementLoading] = useState(true);
   const [announcementSaving, setAnnouncementSaving] = useState(false);
+  const [deletingAnnouncementId, setDeletingAnnouncementId] = useState<string | null>(null);
   const [announcementError, setAnnouncementError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -45,10 +48,10 @@ export function AdminDashboardPage() {
     let active = true;
     portalService.getSystemAnnouncement()
       .then((response) => {
-        if (active) setAnnouncementText(response.data.text);
+        if (active) setAnnouncements(response.data);
       })
       .catch(() => {
-        if (active) setAnnouncementError("Unable to load the system notification.");
+        if (active) setAnnouncementError("Unable to load the system notifications.");
       })
       .finally(() => {
         if (active) setAnnouncementLoading(false);
@@ -59,16 +62,33 @@ export function AdminDashboardPage() {
   }, []);
 
   async function saveAnnouncement() {
+    const text = announcementDraft.trim();
+    if (!text) return;
     setAnnouncementSaving(true);
     setAnnouncementError(null);
     try {
-      const response = await portalService.updateSystemAnnouncement(announcementText);
-      setAnnouncementText(response.data.text);
-      message.success("System notification saved.");
+      const response = await portalService.createSystemAnnouncement(text);
+      setAnnouncements((current) => [response.data, ...current]);
+      setAnnouncementDraft("");
+      message.success("Notification saved.");
     } catch {
       setAnnouncementError("Unable to save the system notification. Please try again.");
     } finally {
       setAnnouncementSaving(false);
+    }
+  }
+
+  async function deleteAnnouncement(id: string) {
+    setDeletingAnnouncementId(id);
+    setAnnouncementError(null);
+    try {
+      await portalService.deleteSystemAnnouncement(id);
+      setAnnouncements((current) => current.filter((announcement) => announcement.id !== id));
+      message.success("Notification removed.");
+    } catch {
+      setAnnouncementError("Unable to remove the notification. Please try again.");
+    } finally {
+      setDeletingAnnouncementId(null);
     }
   }
 
@@ -205,8 +225,8 @@ export function AdminDashboardPage() {
           {announcementError && <Alert type="error" showIcon message={announcementError} />}
           <Input.TextArea
             aria-label="System-wide notification"
-            value={announcementText}
-            onChange={(event) => setAnnouncementText(event.target.value)}
+            value={announcementDraft}
+            onChange={(event) => setAnnouncementDraft(event.target.value)}
             placeholder="Write a notification to display on every role's main dashboard."
             maxLength={2000}
             showCount
@@ -217,11 +237,37 @@ export function AdminDashboardPage() {
             className="admin-dashboard-notification-save"
             type="primary"
             loading={announcementSaving}
-            disabled={announcementLoading}
+            disabled={announcementLoading || !announcementDraft.trim()}
             onClick={() => void saveAnnouncement()}
           >
             Save notification
           </Button>
+          <List
+            className="dashboard-notification-list"
+            size="small"
+            loading={announcementLoading}
+            locale={{ emptyText: "No notifications posted yet." }}
+            dataSource={announcements}
+            renderItem={(announcement) => (
+              <List.Item
+                key={announcement.id}
+                actions={[
+                  <Button
+                    key="delete"
+                    type="text"
+                    danger
+                    size="small"
+                    icon={<DeleteOutlined />}
+                    loading={deletingAnnouncementId === announcement.id}
+                    onClick={() => void deleteAnnouncement(announcement.id)}
+                    aria-label="Delete notification"
+                  />,
+                ]}
+              >
+                <span className="dashboard-notification-list-text">{announcement.text}</span>
+              </List.Item>
+            )}
+          />
         </Card>
       </Col>
     </Row>

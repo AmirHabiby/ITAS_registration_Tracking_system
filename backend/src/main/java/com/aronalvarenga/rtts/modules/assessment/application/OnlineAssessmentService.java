@@ -3,7 +3,6 @@ package com.aronalvarenga.rtts.modules.assessment.application;
 import com.aronalvarenga.rtts.identity.domain.UserAccount;
 import com.aronalvarenga.rtts.identity.domain.UserAccountRepository;
 import com.aronalvarenga.rtts.identity.domain.UserRole;
-import com.aronalvarenga.rtts.modules.assessment.domain.AssessmentAttemptRepository;
 import com.aronalvarenga.rtts.modules.assessment.domain.AssessmentOption;
 import com.aronalvarenga.rtts.modules.assessment.domain.AssessmentOptionRepository;
 import com.aronalvarenga.rtts.modules.assessment.domain.AssessmentQuestion;
@@ -32,7 +31,6 @@ public class OnlineAssessmentService {
     private final OnlineAssessmentRepository assessmentRepository;
     private final AssessmentQuestionRepository questionRepository;
     private final AssessmentOptionRepository optionRepository;
-    private final AssessmentAttemptRepository attemptRepository;
     private final TrainingRepository trainingRepository;
     private final UserAccountRepository userAccountRepository;
     private final TrainingInstituteRepository trainingInstituteRepository;
@@ -42,7 +40,6 @@ public class OnlineAssessmentService {
         OnlineAssessmentRepository assessmentRepository,
         AssessmentQuestionRepository questionRepository,
         AssessmentOptionRepository optionRepository,
-        AssessmentAttemptRepository attemptRepository,
         TrainingRepository trainingRepository,
         UserAccountRepository userAccountRepository,
         TrainingInstituteRepository trainingInstituteRepository,
@@ -51,7 +48,6 @@ public class OnlineAssessmentService {
         this.assessmentRepository = assessmentRepository;
         this.questionRepository = questionRepository;
         this.optionRepository = optionRepository;
-        this.attemptRepository = attemptRepository;
         this.trainingRepository = trainingRepository;
         this.userAccountRepository = userAccountRepository;
         this.trainingInstituteRepository = trainingInstituteRepository;
@@ -469,14 +465,14 @@ public class OnlineAssessmentService {
     }
 
     @Transactional
-    public void deleteDraft(UUID actorUserId, UUID assessmentId) {
+    public void deleteAssessment(UUID actorUserId, UUID assessmentId) {
         OnlineAssessment assessment = getAssessment(assessmentId);
         authorizeTrainingOwner(getUser(actorUserId), assessment.getTraining());
-        requireDraft(assessment);
-        if (attemptRepository.countByAssessment_Id(assessmentId) != 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "An assessment with attempts cannot be deleted");
-        }
-        assessmentRepository.delete(assessment);
+        entityManager.createNativeQuery("select set_config('app.training_deletion', 'true', true)")
+            .getSingleResult();
+        entityManager.createNativeQuery("delete from online_assessments where id = :assessmentId")
+            .setParameter("assessmentId", assessmentId)
+            .executeUpdate();
     }
 
     private AssessmentQuestion getQuestion(UUID actorUserId, UUID assessmentId, UUID questionId) {

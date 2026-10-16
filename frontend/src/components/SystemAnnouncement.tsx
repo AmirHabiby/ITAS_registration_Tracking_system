@@ -1,16 +1,16 @@
-import { Alert } from "antd";
+import { Alert, List } from "antd";
 import { useEffect, useState } from "react";
-import { portalService } from "../services/portalService";
+import { portalService, type SystemAnnouncement as SystemAnnouncementType } from "../services/portalService";
 
 export function SystemAnnouncement() {
-  const [text, setText] = useState<string | null>(null);
+  const [announcements, setAnnouncements] = useState<SystemAnnouncementType[] | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let active = true;
     portalService.getSystemAnnouncement()
       .then((response) => {
-        if (active) setText(response.data.text);
+        if (active) setAnnouncements(response.data);
       })
       .catch(() => {
         if (active) setError(true);
@@ -23,10 +23,10 @@ export function SystemAnnouncement() {
   if (error) {
     return <Alert type="error" showIcon message="Unable to load system notifications." />;
   }
-  if (!text?.trim()) {
+  if (!announcements?.length) {
     return (
       <Alert
-        className="system-announcement"
+        className="system-announcement system-announcement--empty"
         type="info"
         showIcon
         message="No current system notification"
@@ -36,12 +36,15 @@ export function SystemAnnouncement() {
   }
 
   return (
-    <Alert
-      className="system-announcement"
-      type="info"
-      showIcon
-      message="Notification"
-      description={<span className="system-announcement__text">{text}</span>}
+    <List
+      className="dashboard-notification-list"
+      size="small"
+      dataSource={announcements}
+      renderItem={(announcement) => (
+        <List.Item key={announcement.id}>
+          <span className="dashboard-notification-list-text">{announcement.text}</span>
+        </List.Item>
+      )}
     />
   );
 }

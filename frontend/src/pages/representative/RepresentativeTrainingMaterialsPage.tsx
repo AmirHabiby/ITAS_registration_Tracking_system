@@ -9,14 +9,14 @@ import {
 } from "@ant-design/icons";
 import { Alert, Button, Card, Empty, Progress, Space, Tag, Typography, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   portalService,
   type RepresentativeTrainingProgress,
   type Training,
   type TrainingMaterial,
 } from "../../services/portalService";
-import { assessmentService } from "../../services/assessmentService";
+import { assessmentService, type PublicFinalAssessment } from "../../services/assessmentService";
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -27,6 +27,9 @@ function isVideo(material: TrainingMaterial) {
 export function RepresentativeTrainingMaterialsPage() {
   const { trainingId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const publicCourse = location.pathname.startsWith("/public/trainings/");
+  const trainingsPath = publicCourse ? "/public/trainings" : "/representative/trainings";
   const [training, setTraining] = useState<Training | null>(null);
   const [materials, setMaterials] = useState<TrainingMaterial[]>([]);
   const [progress, setProgress] = useState<RepresentativeTrainingProgress>({
@@ -38,6 +41,8 @@ export function RepresentativeTrainingMaterialsPage() {
   });
   const [completingMaterialId, setCompletingMaterialId] = useState<string | null>(null);
   const [startingQuizWeek, setStartingQuizWeek] = useState<number | null>(null);
+  const [startingFinalAssessmentId, setStartingFinalAssessmentId] = useState<string | null>(null);
+  const [publicFinalAssessments, setPublicFinalAssessments] = useState<PublicFinalAssessment[]>([]);
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,15 +55,27 @@ export function RepresentativeTrainingMaterialsPage() {
     }
 
     setLoading(true);
-    Promise.all([
-      portalService.getTraining(trainingId),
-      portalService.listRepresentativeTrainingMaterials(trainingId),
-      portalService.getRepresentativeTrainingProgress(trainingId),
-    ])
-      .then(([trainingResponse, materialResponse, progressResponse]) => {
+    const courseRequest = publicCourse
+      ? Promise.all([
+          portalService.listPublicTrainings().then((response) => ({
+            data: response.data.find((item) => item.id === trainingId) ?? null,
+          })),
+          portalService.listPublicTrainingMaterials(trainingId),
+          portalService.getPublicTrainingProgress(trainingId),
+          assessmentService.listPublicFinalAssessments(trainingId),
+        ])
+      : Promise.all([
+          portalService.getTraining(trainingId),
+          portalService.listRepresentativeTrainingMaterials(trainingId),
+          portalService.getRepresentativeTrainingProgress(trainingId),
+          Promise.resolve({ data: [] as PublicFinalAssessment[] }),
+        ]);
+    courseRequest
+      .then(([trainingResponse, materialResponse, progressResponse, finalAssessmentsResponse]) => {
         setTraining(trainingResponse.data);
         setMaterials(materialResponse.data);
         setProgress(progressResponse.data);
+        setPublicFinalAssessments(finalAssessmentsResponse.data);
         const firstVideo = materialResponse.data.find(isVideo);
         setSelectedMaterialId((firstVideo ?? materialResponse.data[0])?.id ?? null);
         setError(null);
@@ -68,11 +85,13 @@ export function RepresentativeTrainingMaterialsPage() {
           ? (loadError as { response?: { status?: number } }).response?.status
           : undefined;
         setError(status === 403
-          ? "You need an approved request for this training to view its materials."
+          ? publicCourse
+            ? "Enroll in this public training to view its materials."
+            : "You need an approved request for this training to view its materials."
           : "Unable to load this training's materials.");
       })
       .finally(() => setLoading(false));
-  }, [trainingId]);
+  }, [trainingId, publicCourse]);
 
   const sortedMaterials = useMemo(
     () => [...materials].sort((first, second) =>
@@ -95,8 +114,14 @@ export function RepresentativeTrainingMaterialsPage() {
     if (!trainingId || completedMaterialIds.has(material.id)) return;
     setCompletingMaterialId(material.id);
     try {
-      const response = await portalService.completeRepresentativeTrainingMaterial(trainingId, material.id);
+      const response = publicCourse
+        ? await portalService.completePublicTrainingMaterial(trainingId, material.id)
+        : await portalService.completeRepresentativeTrainingMaterial(trainingId, material.id);
       setProgress(response.data);
+      if (publicCourse) {
+        const materialsResponse = await portalService.listPublicTrainingMaterials(trainingId);
+        setMaterials(materialsResponse.data);
+      }
       message.success(isVideo(material) ? "Video lesson completed." : "Material marked as reviewed.");
     } catch {
       message.error("Unable to save your course progress. Please try again.");
@@ -120,6 +145,25 @@ export function RepresentativeTrainingMaterialsPage() {
     }
   }
 
+  async function startFinalAssessment(assessment: PublicFinalAssessment) {
+    if (!trainingId) return;
+    setStartingFinalAssessmentId(assessment.id);
+    try {
+      const attemptId = assessment.activeAttemptId
+        ?? (assessment.canStart
+          ? (await assessmentService.startPublicAttempt(trainingId, assessment.id)).data.id
+          : assessment.latestAttemptId);
+      if (!attemptId) return;
+      navigate(`/public/assessment-attempts/${attemptId}?returnTo=${
+        encodeURIComponent(`/public/trainings/${trainingId}/materials`)
+      }`);
+    } catch {
+      message.error("Unable to start this assessment. Check its availability or attempt limit and try again.");
+    } finally {
+      setStartingFinalAssessmentId(null);
+    }
+  }
+
   function selectAdjacentMaterial(direction: -1 | 1) {
     const nextMaterial = sortedMaterials[selectedIndex + direction];
     if (nextMaterial) setSelectedMaterialId(nextMaterial.id);
@@ -130,9 +174,9 @@ export function RepresentativeTrainingMaterialsPage() {
       <Button
         className="training-course-back"
         icon={<LeftOutlined />}
-        onClick={() => navigate("/representative/trainings")}
+        onClick={() => navigate(trainingsPath)}
       >
-        Back to trainings
+        {publicCourse ? "Back to public trainings" : "Back to trainings"}
       </Button>
       {error && <Alert message={error} type="error" showIcon />}
       <Card className="training-course-progress">
@@ -239,6 +283,65 @@ export function RepresentativeTrainingMaterialsPage() {
         </main>
 
         <aside aria-label="Course content">
+          {publicCourse && (
+            <Card
+              className="training-course-final-assessment"
+              title="Final assessment"
+              loading={loading}
+            >
+              {publicFinalAssessments.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="No final assessment is currently available for this training."
+                />
+              ) : (
+                <Space className="training-course-final-assessment-list" direction="vertical">
+                  {publicFinalAssessments.map((assessment) => (
+                    <Card
+                      className="training-course-final-assessment-item"
+                      key={assessment.id}
+                      size="small"
+                      title={assessment.title}
+                    >
+                      {assessment.instructions && (
+                        <Typography.Paragraph>{assessment.instructions}</Typography.Paragraph>
+                      )}
+                      <Typography.Text type="secondary">
+                        {assessment.durationMinutes} minutes · {assessment.attemptLimit - assessment.attemptsUsed} attempt(s) remaining
+                      </Typography.Text>
+                      <div className="training-course-final-assessment-actions">
+                        <Space wrap>
+                          <Button
+                            type="primary"
+                            disabled={!assessment.canStart && !assessment.latestAttemptId}
+                            loading={startingFinalAssessmentId === assessment.id}
+                            onClick={() => void startFinalAssessment(assessment)}
+                          >
+                            {assessment.activeAttemptId
+                              ? "Resume assessment"
+                              : assessment.canStart
+                                ? "Start final assessment"
+                                : assessment.latestAttemptId
+                                  ? "View latest attempt"
+                                  : "Not available"}
+                          </Button>
+                          {assessment.canStart && !assessment.activeAttemptId && assessment.latestAttemptId && (
+                            <Button
+                              onClick={() => navigate(`/public/assessment-attempts/${assessment.latestAttemptId}?returnTo=${
+                                encodeURIComponent(`/public/trainings/${trainingId}/materials`)
+                              }`)}
+                            >
+                              View latest attempt
+                            </Button>
+                          )}
+                        </Space>
+                      </div>
+                    </Card>
+                  ))}
+                </Space>
+              )}
+            </Card>
+          )}
           <Card
             className="training-course-outline"
             title="Course content"
@@ -296,7 +399,7 @@ export function RepresentativeTrainingMaterialsPage() {
                         </button>
                       );
                     })}
-                    {week.assessmentId && (
+                    {!publicCourse && week.assessmentId && (
                       <div className="training-course-week-quiz">
                         {week.quizPassed ? (
                           <Tag color="success">Quiz passed · {week.passingScore}% required</Tag>

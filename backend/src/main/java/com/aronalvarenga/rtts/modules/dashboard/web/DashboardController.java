@@ -3,16 +3,21 @@ package com.aronalvarenga.rtts.modules.dashboard.web;
 import com.aronalvarenga.rtts.identity.domain.UserAccountRepository;
 import com.aronalvarenga.rtts.modules.dashboard.application.DashboardService;
 import com.aronalvarenga.rtts.modules.dashboard.application.SystemAnnouncementService;
+import com.aronalvarenga.rtts.modules.dashboard.domain.SystemAnnouncement;
+import java.util.List;
 import java.util.UUID;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -36,16 +41,30 @@ public class DashboardController {
 
     @GetMapping("/announcement")
     @PreAuthorize("isAuthenticated()")
-    public SystemAnnouncementDto announcement() {
-        return new SystemAnnouncementDto(announcementService.getAnnouncement());
+    public List<SystemAnnouncementDto> announcement() {
+        return announcementService.listAnnouncements().stream()
+            .map(announcement -> new SystemAnnouncementDto(
+                announcement.getId(),
+                announcement.getText(),
+                announcement.getCreatedAt()
+            ))
+            .toList();
     }
 
-    @PutMapping("/announcement")
+    @PostMapping("/announcement")
     @PreAuthorize("hasRole('SYSTEM_ADMIN')")
-    public SystemAnnouncementDto updateAnnouncement(
-        @Valid @RequestBody UpdateSystemAnnouncementRequest request
+    public SystemAnnouncementDto createAnnouncement(
+        @Valid @RequestBody CreateSystemAnnouncementRequest request
     ) {
-        return new SystemAnnouncementDto(announcementService.updateAnnouncement(request.text()));
+        SystemAnnouncement announcement = announcementService.createAnnouncement(request.text());
+        return new SystemAnnouncementDto(announcement.getId(), announcement.getText(), announcement.getCreatedAt());
+    }
+
+    @DeleteMapping("/announcement/{id}")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAnnouncement(@PathVariable UUID id) {
+        announcementService.deleteAnnouncement(id);
     }
 
     @GetMapping("/admin")

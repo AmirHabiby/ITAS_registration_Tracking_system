@@ -18,6 +18,7 @@ import com.aronalvarenga.rtts.modules.representatives.domain.RepresentativeRepos
 import com.aronalvarenga.rtts.modules.user.web.AdminCreateDelegatorRequest;
 import com.aronalvarenga.rtts.modules.user.web.AdminCreateRepresentativeRequest;
 import com.aronalvarenga.rtts.modules.user.web.AdminCreateTrainingInstituteRequest;
+import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,7 @@ public class AdminService {
     private final FirmRepository firmRepository;
     private final FirmAdminProfileRepository firmAdminProfileRepository;
     private final CloudinaryService cloudinaryService;
+    private final EntityManager entityManager;
 
     public AdminService(
         UserAccountRepository userAccountRepository,
@@ -49,7 +51,8 @@ public class AdminService {
         PasswordEncoder passwordEncoder,
         FirmRepository firmRepository,
         FirmAdminProfileRepository firmAdminProfileRepository,
-        CloudinaryService cloudinaryService
+        CloudinaryService cloudinaryService,
+        EntityManager entityManager
     ) {
         this.userAccountRepository = userAccountRepository;
         this.representativeRepository = representativeRepository;
@@ -59,6 +62,7 @@ public class AdminService {
         this.firmRepository = firmRepository;
         this.firmAdminProfileRepository = firmAdminProfileRepository;
         this.cloudinaryService = cloudinaryService;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -174,6 +178,26 @@ public class AdminService {
     @Transactional(readOnly = true)
     public List<UserAccount> listUsers() {
         return userAccountRepository.findAll();
+    }
+
+    @Transactional
+    public void deleteUser(UUID userId, String requestingUsername) {
+        UserAccount user = getUser(userId);
+        if (user.getUsername().equals(requestingUsername)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot delete your own account");
+        }
+        if (user.getRole() == UserRole.SYSTEM_ADMIN
+                && (userAccountRepository.countByRole(UserRole.SYSTEM_ADMIN) <= 1
+                    || (user.isEnabled() && userAccountRepository.countByRoleAndEnabledTrue(UserRole.SYSTEM_ADMIN) <= 1))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The last system administrator cannot be deleted");
+        }
+
+        entityManager.createNativeQuery("select set_config('app.training_deletion', 'true', true)")
+            .getSingleResult();
+        entityManager.createNativeQuery("select set_config('app.user_deletion', 'true', true)")
+            .getSingleResult();
+        userAccountRepository.delete(user);
+        userAccountRepository.flush();
     }
 
     @Transactional

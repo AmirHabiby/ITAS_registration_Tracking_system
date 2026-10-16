@@ -10,6 +10,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Popconfirm,
   Select,
   Space,
   Table,
@@ -79,6 +80,50 @@ function statusColor(status: string) {
   return "default";
 }
 
+type WrittenGradeValues = { awardedMarks: number; feedback?: string };
+
+function WrittenGradeForm({
+  attemptId,
+  answer,
+  released,
+  gradingBusy,
+  onSubmit,
+}: {
+  attemptId: string;
+  answer: WrittenGrading["answers"][number];
+  released: boolean;
+  gradingBusy: boolean;
+  onSubmit: (questionId: string, values: WrittenGradeValues) => Promise<boolean>;
+}) {
+  const [form] = Form.useForm<WrittenGradeValues>();
+
+  async function finish(values: WrittenGradeValues) {
+    if (await onSubmit(answer.questionId, values)) {
+      form.setFields([
+        { name: "awardedMarks", value: undefined },
+        { name: "feedback", value: "" },
+      ]);
+    }
+  }
+
+  return (
+    <Form
+      key={`${attemptId}-${answer.questionId}`}
+      form={form}
+      layout="inline"
+      initialValues={{ awardedMarks: answer.awardedMarks ?? undefined, feedback: answer.feedback ?? "" }}
+      onFinish={(values) => void finish(values)}
+      style={{ marginTop: 16 }}
+    >
+      <Form.Item name="awardedMarks" label="Awarded marks" rules={[{ required: true }]}>
+        <InputNumber min={0} max={answer.maximumMarks} precision={2} />
+      </Form.Item>
+      <Form.Item name="feedback" label="Feedback"><Input maxLength={4000} style={{ width: 280 }} /></Form.Item>
+      {!released && <Button htmlType="submit" loading={gradingBusy}>Save grade</Button>}
+    </Form>
+  );
+}
+
 export function InstituteAssessmentsPage() {
   const [searchParams] = useSearchParams();
   const [trainings, setTrainings] = useState<Training[]>([]);
@@ -93,6 +138,7 @@ export function InstituteAssessmentsPage() {
   const [releaseTarget, setReleaseTarget] = useState<CompletedAssessmentAttempt | null>(null);
   const [releaseDialogOpen, setReleaseDialogOpen] = useState(false);
   const [publishingAssessmentId, setPublishingAssessmentId] = useState<string | null>(null);
+  const [deletingAssessmentId, setDeletingAssessmentId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
@@ -239,6 +285,7 @@ export function InstituteAssessmentsPage() {
         await assessmentService.createAssessment(trainingId, toDraft(values));
         message.success("Draft assessment created.");
       }
+      settingsForm.resetFields();
       setSettingsOpen(false);
       await reloadAssessments();
     } catch (saveError) {
@@ -337,6 +384,7 @@ export function InstituteAssessmentsPage() {
           await reconcileOptions(editingAssessment.id, created.id, [], values.options ?? []);
         }
       }
+      questionForm.resetFields();
       setQuestionOpen(false);
       await refreshEditor();
       message.success(editingQuestion ? "Question updated." : "Question added.");
@@ -404,6 +452,28 @@ export function InstituteAssessmentsPage() {
     }
   }
 
+  async function deleteAssessment(assessment: InstituteAssessment) {
+    setDeletingAssessmentId(assessment.id);
+    try {
+      await assessmentService.deleteAssessment(assessment.id);
+      setAssessments((current) => current.filter((item) => item.id !== assessment.id));
+      if (editingAssessment?.id === assessment.id) setEditingAssessment(null);
+      if (preview?.id === assessment.id) setPreview(null);
+      if (settingsTarget?.id === assessment.id) setSettingsTarget(null);
+      if (publishTarget?.id === assessment.id) setPublishTarget(null);
+      if (gradingTarget?.assessmentId === assessment.id) {
+        setGradingTarget(null);
+        setWrittenGrading(null);
+      }
+      await reloadQueue();
+      message.success("Assessment and all related submissions deleted.");
+    } catch (deleteError) {
+      message.error(formatError(deleteError, "Unable to delete this assessment."));
+    } finally {
+      setDeletingAssessmentId(null);
+    }
+  }
+
   async function openGrading(item: GradingQueueItem) {
     setGradingTarget(item);
     setWrittenGrading(null);
@@ -432,8 +502,8 @@ export function InstituteAssessmentsPage() {
     }
   }
 
-  async function submitGrade(questionId: string, values: { awardedMarks: number; feedback?: string }) {
-    if (!gradingTarget) return;
+  async function submitGrade(questionId: string, values: WrittenGradeValues): Promise<boolean> {
+    if (!gradingTarget) return false;
     setGradingBusy(true);
     try {
       const response = await assessmentService.gradeWrittenQuestion(gradingTarget.attemptId, questionId, {
@@ -444,8 +514,10 @@ export function InstituteAssessmentsPage() {
       setFinalized(false);
       await reloadQueue();
       message.success("Grade saved.");
+      return true;
     } catch (gradeError) {
       message.error(formatError(gradeError, "Unable to save this grade."));
+      return false;
     } finally {
       setGradingBusy(false);
     }
@@ -540,6 +612,16 @@ export function InstituteAssessmentsPage() {
           ) : (
             <Button onClick={() => void startRevision(assessment)}>Create revision</Button>
           )}
+          <Popconfirm
+            title="Delete this assessment?"
+            description="This permanently deletes the assessment, its questions, attempts, answers, grades, and results."
+            okText="Delete assessment"
+            okButtonProps={{ danger: true, loading: deletingAssessmentId === assessment.id }}
+            cancelText="Cancel"
+            onConfirm={() => deleteAssessment(assessment)}
+          >
+            <Button danger disabled={deletingAssessmentId !== null}>Delete</Button>
+          </Popconfirm>
         </Space>
       ),
     },
@@ -586,13 +668,24 @@ export function InstituteAssessmentsPage() {
                     value={trainingId}
                     placeholder="Select a course"
                     style={{ minWidth: 230 }}
-                    options={trainings.map((training) => ({ value: training.id, label: training.title }))}
+                    options={trainings.map((training) => ({
+                      value: training.id,
+                      label: `${training.title} (${training.accessType.toLowerCase()})`,
+                    }))}
                     onChange={(id) => void selectTraining(id)}
                   />
                   <Button type="primary" disabled={!trainingId} onClick={openCreateSettings}>Create assessment</Button>
                 </Space>
               }>
                 {selectedTraining && <Typography.Text type="secondary">{selectedTraining.title}</Typography.Text>}
+                {selectedTraining?.accessType === "PUBLIC" && (
+                  <Alert
+                    style={{ marginTop: 12 }}
+                    type="info"
+                    showIcon
+                    message="Create a final assessment for this public training by leaving Course week empty. Public enrollees can take it from the course page."
+                  />
+                )}
                 <Table
                   style={{ marginTop: 16 }}
                   loading={loading}
@@ -618,7 +711,7 @@ export function InstituteAssessmentsPage() {
                 rowKey="attemptId"
                 locale={{ emptyText: "No submitted written answers need grading." }}
                 columns={[
-                  { title: "Representative", dataIndex: "representativeName", key: "representative" },
+                  { title: "Candidate", dataIndex: "representativeName", key: "candidate" },
                   { title: "Assessment", dataIndex: "assessmentTitle", key: "assessment" },
                   { title: "Attempt", dataIndex: "attemptNumber", key: "attemptNumber" },
                   { title: "Attempt status", dataIndex: "attemptStatus", key: "attemptStatus", render: (value: string) => <Tag>{value}</Tag> },
@@ -643,7 +736,7 @@ export function InstituteAssessmentsPage() {
                 rowKey="attemptId"
                 locale={{ emptyText: "Completed submissions will appear here." }}
                 columns={[
-                  { title: "Representative", dataIndex: "representativeName", key: "representative" },
+                  { title: "Candidate", dataIndex: "representativeName", key: "candidate" },
                   { title: "Assessment", dataIndex: "assessmentTitle", key: "assessment" },
                   { title: "Attempt", dataIndex: "attemptNumber", key: "attempt" },
                   { title: "Status", dataIndex: "attemptStatus", key: "status", render: (value: string) => <Tag color={value === "SUBMITTED" ? "blue" : "default"}>{value}</Tag> },
@@ -742,8 +835,8 @@ export function InstituteAssessmentsPage() {
           </Form.Item>
           <Form.Item
             name="weekNumber"
-            label="Course week (for a weekly quiz)"
-            extra="Set the week number to link this assessment to the matching course materials and unlock the next week on a pass."
+            label="Course week (leave empty for a final assessment)"
+            extra="Set a week number for a weekly quiz. Leave empty to make this a final assessment."
             rules={[{ type: "number", min: 1 }]}
           >
             <InputNumber min={1} precision={0} />
@@ -906,19 +999,13 @@ export function InstituteAssessmentsPage() {
                   {answer.responseText?.trim() || <Typography.Text type="secondary">No response submitted.</Typography.Text>}
                 </Typography.Paragraph>
                 <Alert type="info" showIcon message="Rubric" description={answer.gradingRubric || "No rubric provided."} />
-                <Form
-                  key={`${answer.questionId}-${answer.awardedMarks}-${answer.feedback}`}
-                  layout="inline"
-                  initialValues={{ awardedMarks: answer.awardedMarks ?? undefined, feedback: answer.feedback ?? "" }}
-                  onFinish={(values: { awardedMarks: number; feedback?: string }) => void submitGrade(answer.questionId, values)}
-                  style={{ marginTop: 16 }}
-                >
-                  <Form.Item name="awardedMarks" label="Awarded marks" rules={[{ required: true }]}>
-                    <InputNumber min={0} max={answer.maximumMarks} precision={2} />
-                  </Form.Item>
-                  <Form.Item name="feedback" label="Feedback"><Input maxLength={4000} style={{ width: 280 }} /></Form.Item>
-                  {!released && <Button htmlType="submit" loading={gradingBusy}>Save grade</Button>}
-                </Form>
+                <WrittenGradeForm
+                  attemptId={gradingTarget.attemptId}
+                  answer={answer}
+                  released={released}
+                  gradingBusy={gradingBusy}
+                  onSubmit={submitGrade}
+                />
                 {answer.history.length > 0 && (
                   <>
                     <Divider />
@@ -950,7 +1037,7 @@ export function InstituteAssessmentsPage() {
           }
         }}
       >
-        {releaseTarget && `The final result for ${releaseTarget.representativeName} will become visible to the representative.`}
+        {releaseTarget && `The final result for ${releaseTarget.representativeName} will become visible to the candidate.`}
       </Modal>
       <Modal
         title="Release result to representative?"

@@ -8,6 +8,7 @@ type AdminCreateFormProps = {
 };
 
 export function AdminCreateForm({ kind, onSubmit }: AdminCreateFormProps) {
+  const [form] = Form.useForm<Record<string, unknown>>();
   const [loading, setLoading] = useState(false);
   const [image, setImage] = useState<File>();
   const [imageList, setImageList] = useState<UploadFile[]>([]);
@@ -17,6 +18,9 @@ export function AdminCreateForm({ kind, onSubmit }: AdminCreateFormProps) {
     setLoading(true);
     try {
       await onSubmit({ ...values, enabled: values.enabled ?? true }, image);
+      form.resetFields();
+      setImage(undefined);
+      setImageList([]);
       message.success(`${isInstitute ? "Training institute" : kind} created.`);
     } catch {
       message.error(`Unable to create the ${isInstitute ? "training institute" : kind}.`);
@@ -26,7 +30,7 @@ export function AdminCreateForm({ kind, onSubmit }: AdminCreateFormProps) {
   }
 
   return (
-    <Form layout="vertical" onFinish={(values) => void submit(values)} initialValues={{ enabled: true }}>
+    <Form form={form} layout="vertical" onFinish={(values) => void submit(values)} initialValues={{ enabled: true }}>
       <Form.Item name="username" label="Username" rules={[{ required: true }]}><Input /></Form.Item>
       <Form.Item name="password" label="Temporary password" rules={[{ required: true, min: 8 }]}><Input.Password /></Form.Item>
       <Form.Item name="displayName" label="Display name" rules={[{ required: true }]}><Input /></Form.Item>

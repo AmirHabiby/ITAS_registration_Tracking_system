@@ -18,6 +18,7 @@ type TrainingForm = {
 };
 
 export function InstituteCreateTrainingPage() {
+  const [form] = Form.useForm<TrainingForm>();
   const [createdTraining, setCreatedTraining] = useState<Training | null>(null);
   const [weeks, setWeeks] = useState(1);
   const [files, setFiles] = useState<Record<number, UploadFile[]>>({});
@@ -29,6 +30,17 @@ export function InstituteCreateTrainingPage() {
     try {
       const { weeks: selectedWeeks, ...trainingValues } = values;
       const response = await portalService.createInstituteTraining(trainingValues);
+      form.resetFields();
+      form.setFields([
+        { name: 'title', value: undefined },
+        { name: 'description', value: undefined },
+        { name: 'startDate', value: undefined },
+        { name: 'endDate', value: undefined },
+        { name: 'capacity', value: undefined },
+        { name: 'accessType', value: undefined },
+        { name: 'staffAccessPassword', value: undefined },
+        { name: 'weeks', value: undefined },
+      ]);
       setCreatedTraining(response.data);
       setWeeks(selectedWeeks);
       message.success('Training created. You can now upload weekly materials.');
@@ -65,7 +77,7 @@ export function InstituteCreateTrainingPage() {
     <Row className="institute-training-setup" gutter={[12, 12]} align="stretch">
       <Col xs={24} lg={12}>
         <Card title="Create training" style={{ height: '100%' }}>
-          <Form layout="vertical" onFinish={(values) => void createTraining(values)} disabled={Boolean(createdTraining)}>
+          <Form form={form} layout="vertical" onFinish={(values) => void createTraining(values)} disabled={Boolean(createdTraining)}>
             <Form.Item name="title" label="Title" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
@@ -152,6 +164,22 @@ export function InstituteCreateTrainingPage() {
                   </Button>
                 </Card>
               ))}
+            </Space>
+          ) : createdTraining.accessType === 'PUBLIC' ? (
+            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+              <Alert
+                message="Public training materials are managed separately. Use the existing assessment workflow to create and publish its final assessment."
+                type="info"
+                showIcon
+              />
+              <Button
+                type="primary"
+                target="_blank"
+                rel="noreferrer"
+                href={`/institute/assessments?trainingId=${createdTraining.id}`}
+              >
+                Set up final assessment
+              </Button>
             </Space>
           ) : (
             <Alert

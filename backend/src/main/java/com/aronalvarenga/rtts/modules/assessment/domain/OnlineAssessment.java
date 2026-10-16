@@ -64,9 +64,8 @@ public class OnlineAssessment extends AuditableEntity {
     @JoinColumn(name = "training_id", nullable = false, updatable = false)
     private Training training;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "created_by_user_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_user_id", updatable = false)
     private UserAccount createdBy;
 
     @NotBlank

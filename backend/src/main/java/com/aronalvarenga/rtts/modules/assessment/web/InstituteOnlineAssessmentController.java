@@ -229,11 +229,11 @@ public class InstituteOnlineAssessmentController {
     @DeleteMapping("/online-assessments/{assessmentId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void deleteDraft(
+    public void deleteAssessment(
         @PathVariable UUID assessmentId,
         @AuthenticationPrincipal Jwt jwt
     ) {
-        assessmentService.deleteDraft(actorId(jwt), assessmentId);
+        assessmentService.deleteAssessment(actorId(jwt), assessmentId);
     }
 
     private UUID actorId(Jwt jwt) {

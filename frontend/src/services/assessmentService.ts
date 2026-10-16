@@ -1,4 +1,9 @@
 import { apiClient } from "./apiClient";
+import { getPublicTraineeId } from "./portalService";
+
+const publicTraineeHeaders = () => ({
+  headers: { "X-Public-Trainee-Id": getPublicTraineeId() },
+});
 
 export type AssessmentStatus = "DRAFT" | "PUBLISHED" | "COMPLETED" | string;
 export type QuestionType = "MULTIPLE_CHOICE" | "WRITTEN_RESPONSE";
@@ -78,6 +83,11 @@ export type CandidateAssessment = {
   activeAttemptId: string | null;
   availableFrom: string | null;
   availableUntil: string | null;
+};
+
+export type PublicFinalAssessment = CandidateAssessment & {
+  latestAttemptId: string | null;
+  canStart: boolean;
 };
 
 export type CandidateAttempt = {
@@ -218,6 +228,8 @@ export const assessmentService = {
     apiClient.post<InstituteAssessment>(`${instituteBase}/trainings/${trainingId}/online-assessments`, body),
   updateAssessment: (assessmentId: string, body: AssessmentDraft) =>
     apiClient.put<InstituteAssessment>(`${instituteBase}/online-assessments/${assessmentId}`, body),
+  deleteAssessment: (assessmentId: string) =>
+    apiClient.delete(`${instituteBase}/online-assessments/${assessmentId}`),
   previewAssessment: (assessmentId: string) =>
     apiClient.get<InstituteAssessment>(`${instituteBase}/online-assessments/${assessmentId}/preview`),
   createRevision: (assessmentId: string) =>
@@ -304,6 +316,43 @@ export const assessmentService = {
   getReleasedResult: (attemptId: string) =>
     apiClient.get<AssessmentResult>(
       `${representativeBase}/online-assessment-attempts/${attemptId}/result`,
+    ),
+  listPublicFinalAssessments: (trainingId: string) =>
+    apiClient.get<PublicFinalAssessment[]>(
+      `/api/public/trainings/${trainingId}/final-assessments`,
+      publicTraineeHeaders(),
+    ),
+  startPublicAttempt: (trainingId: string, assessmentId: string) =>
+    apiClient.post<CandidateAttempt>(
+      `/api/public/trainings/${trainingId}/final-assessments/${assessmentId}/attempts`,
+      null,
+      publicTraineeHeaders(),
+    ),
+  resumePublicAttempt: (attemptId: string) =>
+    apiClient.get<CandidateAttempt>(
+      `/api/public/trainings/assessment-attempts/${attemptId}`,
+      publicTraineeHeaders(),
+    ),
+  savePublicAnswer: (
+    attemptId: string,
+    questionId: string,
+    body: { selectedOptionId: string | null; responseText: string | null },
+  ) =>
+    apiClient.put<CandidateAttempt>(
+      `/api/public/trainings/assessment-attempts/${attemptId}/answers/${questionId}`,
+      body,
+      publicTraineeHeaders(),
+    ),
+  submitPublicAttempt: (attemptId: string) =>
+    apiClient.post<CandidateAttempt>(
+      `/api/public/trainings/assessment-attempts/${attemptId}/submit`,
+      null,
+      publicTraineeHeaders(),
+    ),
+  getPublicReleasedResult: (attemptId: string) =>
+    apiClient.get<AssessmentResult>(
+      `/api/public/trainings/assessment-attempts/${attemptId}/result`,
+      publicTraineeHeaders(),
     ),
   listDelegatorOutcomes: () =>
     apiClient.get<DelegatorAssessmentOutcome[]>("/api/delegators/me/assessment-outcomes"),

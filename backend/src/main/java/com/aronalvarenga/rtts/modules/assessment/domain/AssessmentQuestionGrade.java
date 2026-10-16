@@ -40,9 +40,8 @@ public class AssessmentQuestionGrade extends AuditableEntity {
     @Column(name = "assessment_id", nullable = false, updatable = false)
     private UUID assessmentId;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "grader_user_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "grader_user_id", updatable = false)
     private UserAccount grader;
 
     @NotNull

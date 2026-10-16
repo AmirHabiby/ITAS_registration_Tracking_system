@@ -18,6 +18,10 @@ public interface AssessmentAttemptRepository extends JpaRepository<AssessmentAtt
     long countByAssessment_Id(UUID assessmentId);
     Optional<AssessmentAttempt> findFirstByAssessment_IdAndEnrollment_IdAndStatus(
         UUID assessmentId, UUID enrollmentId, AssessmentAttemptStatus status);
+    List<AssessmentAttempt> findByPublicTrainingEnrollment_IdOrderByStartedAtDesc(UUID enrollmentId);
+    long countByAssessment_IdAndPublicTrainingEnrollment_Id(UUID assessmentId, UUID enrollmentId);
+    Optional<AssessmentAttempt> findFirstByAssessment_IdAndPublicTrainingEnrollment_IdAndStatus(
+        UUID assessmentId, UUID enrollmentId, AssessmentAttemptStatus status);
     List<AssessmentAttempt> findByStatusAndDeadlineAtLessThanEqual(
         AssessmentAttemptStatus status, Instant deadlineAt);
 

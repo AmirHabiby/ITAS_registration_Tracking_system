@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "./apiClient";
 import { assessmentService } from "./assessmentService";
 
@@ -14,6 +14,7 @@ vi.mock("./apiClient", () => ({
 
 describe("assessmentService", () => {
   beforeEach(() => vi.resetAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
 
   it("loads the institute-owned assessment list for a selected course", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ data: [] } as never);
@@ -22,6 +23,16 @@ describe("assessmentService", () => {
 
     expect(apiClient.get).toHaveBeenCalledWith(
       "/api/institutes/me/trainings/course-123/online-assessments",
+    );
+  });
+
+  it("deletes an institute assessment", async () => {
+    vi.mocked(apiClient.delete).mockResolvedValue({} as never);
+
+    await assessmentService.deleteAssessment("assessment-123");
+
+    expect(apiClient.delete).toHaveBeenCalledWith(
+      "/api/institutes/me/online-assessments/assessment-123",
     );
   });
 
@@ -45,5 +56,21 @@ describe("assessmentService", () => {
     await assessmentService.listDelegatorOutcomes();
 
     expect(apiClient.get).toHaveBeenCalledWith("/api/delegators/me/assessment-outcomes");
+  });
+
+  it("starts a public final assessment with the public trainee identity", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn().mockReturnValue("public-trainee-id"),
+      setItem: vi.fn(),
+    });
+    vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+
+    await assessmentService.startPublicAttempt("training-1", "assessment-1");
+
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/public/trainings/training-1/final-assessments/assessment-1/attempts",
+      null,
+      { headers: { "X-Public-Trainee-Id": "public-trainee-id" } },
+    );
   });
 });

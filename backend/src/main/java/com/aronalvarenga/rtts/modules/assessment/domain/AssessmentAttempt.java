@@ -1,6 +1,7 @@
 package com.aronalvarenga.rtts.modules.assessment.domain;
 
 import com.aronalvarenga.rtts.modules.enrollments.domain.Enrollment;
+import com.aronalvarenga.rtts.modules.publictraining.domain.PublicTrainingEnrollment;
 import com.aronalvarenga.rtts.shared.domain.AuditableEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -32,6 +33,10 @@ import java.util.UUID;
             columnNames = {"assessment_id", "training_enrollment_id", "attempt_number"}
         ),
         @UniqueConstraint(
+            name = "uq_online_assessment_public_attempt_number",
+            columnNames = {"assessment_id", "public_training_enrollment_id", "attempt_number"}
+        ),
+        @UniqueConstraint(
             name = "uq_online_assessment_attempt_version",
             columnNames = {"id", "assessment_id"}
         )
@@ -48,10 +53,13 @@ public class AssessmentAttempt extends AuditableEntity {
     @JoinColumn(name = "assessment_id", nullable = false, updatable = false)
     private OnlineAssessment assessment;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "training_enrollment_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "training_enrollment_id", updatable = false)
     private Enrollment enrollment;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "public_training_enrollment_id", updatable = false)
+    private PublicTrainingEnrollment publicTrainingEnrollment;
 
     @NotNull
     @Column(name = "training_id", nullable = false, updatable = false)
@@ -116,6 +124,29 @@ public class AssessmentAttempt extends AuditableEntity {
         this.deadlineAt = startedAt.plusSeconds((long) assessment.getDurationMinutes() * 60);
     }
 
+    public AssessmentAttempt(
+        OnlineAssessment assessment,
+        PublicTrainingEnrollment enrollment,
+        int attemptNumber,
+        Instant startedAt
+    ) {
+        if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
+            throw new IllegalArgumentException("Attempts can only be created for published assessments");
+        }
+        if (!assessment.getTraining().getId().equals(enrollment.getTrainingId())) {
+            throw new IllegalArgumentException("Assessment and enrollment must refer to the same training");
+        }
+        this.assessment = assessment;
+        this.publicTrainingEnrollment = enrollment;
+        this.trainingId = assessment.getTraining().getId();
+        this.attemptNumber = attemptNumber;
+        if (startedAt == null) {
+            throw new IllegalArgumentException("Attempt start time is required");
+        }
+        this.startedAt = startedAt;
+        this.deadlineAt = startedAt.plusSeconds((long) assessment.getDurationMinutes() * 60);
+    }
+
     public void recordAnswer(AssessmentAttemptAnswer answer) {
         if (status != AssessmentAttemptStatus.IN_PROGRESS) {
             throw new IllegalStateException("Answers can only be recorded while an attempt is in progress");
@@ -163,6 +194,7 @@ public class AssessmentAttempt extends AuditableEntity {
     public UUID getId() { return id; }
     public OnlineAssessment getAssessment() { return assessment; }
     public Enrollment getEnrollment() { return enrollment; }
+    public PublicTrainingEnrollment getPublicTrainingEnrollment() { return publicTrainingEnrollment; }
     public UUID getTrainingId() { return trainingId; }
     public int getAttemptNumber() { return attemptNumber; }
     public AssessmentAttemptStatus getStatus() { return status; }

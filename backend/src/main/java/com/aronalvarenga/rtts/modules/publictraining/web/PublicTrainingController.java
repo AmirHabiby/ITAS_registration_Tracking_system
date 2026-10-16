@@ -81,4 +81,21 @@ public class PublicTrainingController {
                 material.getWeekNumber()))
             .toList();
     }
+
+    @GetMapping("/{trainingId}/materials/progress")
+    public PublicTrainingProgressDto progress(
+        @PathVariable UUID trainingId,
+        @RequestHeader(TRAINEE_HEADER) UUID publicTraineeId
+    ) {
+        return publicTrainingService.getMaterialProgress(publicTraineeId, trainingId);
+    }
+
+    @PostMapping("/{trainingId}/materials/{materialId}/complete")
+    public PublicTrainingProgressDto completeMaterial(
+        @PathVariable UUID trainingId,
+        @PathVariable UUID materialId,
+        @RequestHeader(TRAINEE_HEADER) UUID publicTraineeId
+    ) {
+        return publicTrainingService.completeMaterial(publicTraineeId, trainingId, materialId);
+    }
 }

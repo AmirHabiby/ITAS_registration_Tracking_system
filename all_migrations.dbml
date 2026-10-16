@@ -1,0 +1,496 @@
+// Final schema after applying migrations V1 through V19.
+// Partial unique indexes are documented below because DBML cannot represent their WHERE predicates.
+
+Table users {
+  id uuid [pk]
+  username varchar(120) [not null, unique]
+  password_hash varchar(255) [not null]
+  role varchar(40) [not null]
+  enabled boolean [not null]
+  display_name varchar(160) [not null]
+  profile_image_url varchar(2048)
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table representative_profiles {
+  id uuid [pk]
+  user_id uuid [not null, unique]
+  full_name varchar(160) [not null]
+  email varchar(160) [not null, unique]
+  status varchar(40) [not null]
+  firm_id uuid
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table delegator_profiles {
+  id uuid [pk]
+  user_id uuid [not null, unique]
+  full_name varchar(160) [not null]
+  email varchar(160) [not null, unique]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table training_institute_profiles {
+  id uuid [pk]
+  user_id uuid [not null, unique]
+  name varchar(180) [not null]
+  contact_email varchar(180) [not null]
+  active boolean [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table trainings {
+  id uuid [pk]
+  training_institute_profile_id uuid [not null]
+  title varchar(180) [not null]
+  description varchar(1000) [not null]
+  passing_score numeric(5,2) [not null, default: 70]
+  allowed_retake_attempts integer [not null, default: 0]
+  capacity integer [not null]
+  start_date date [not null]
+  end_date date [not null]
+  status varchar(40) [not null]
+  active boolean [not null]
+  access_type varchar(40) [not null, default: 'PRIVATE']
+  staff_access_password_hash varchar(255)
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table training_requests {
+  id uuid [pk]
+  representative_id uuid [not null]
+  training_id uuid [not null]
+  status varchar(40) [not null]
+  approved_by_delegator_id uuid
+  rejected_by_delegator_id uuid
+  approved_at timestamp
+  rejected_at timestamp
+  reviewer_username varchar(120)
+  reviewer_note varchar(500)
+  requested_at timestamp [not null]
+  reviewed_at timestamp
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table training_enrollments {
+  id uuid [pk]
+  representative_id uuid [not null]
+  training_id uuid [not null]
+  training_request_id uuid
+  status varchar(40) [not null]
+  assessment_score numeric(5,2)
+  passed boolean
+  assessment_note varchar(500)
+  assessed_at timestamp
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (representative_id, training_id) [unique, name: 'uq_training_enrollment']
+    (id, training_id) [unique, name: 'uq_training_enrollment_id_training']
+  }
+}
+
+Table assessment_results {
+  id uuid [pk]
+  training_enrollment_id uuid [not null]
+  submitted_by_user_id uuid [not null]
+  score numeric(5,2) [not null]
+  passed boolean [not null]
+  remarks varchar(500)
+  assessment_date timestamp [not null]
+  passing_score_at_assessment numeric(5,2) [not null, default: 70.00]
+  attempt_number integer [not null, default: 1]
+  result_status varchar(40) [not null, default: 'FAILED']
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table agent_delegations {
+  id uuid [pk]
+  representative_profile_id uuid
+  delegator_profile_id uuid [not null]
+  delegated_at timestamp [not null]
+  revoked_at timestamp
+  reason varchar(500)
+  status varchar(40) [not null, default: 'ACTIVE']
+  firm_id uuid
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table audit_logs {
+  id uuid [pk]
+  actor_user_id uuid
+  action varchar(120) [not null]
+  target_type varchar(120)
+  target_id uuid
+  details varchar(2000)
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table training_requirements {
+  id uuid [pk]
+  training_id uuid [not null]
+  name varchar(180) [not null]
+  description varchar(500)
+  required boolean [not null, default: true]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table firms {
+  id uuid [pk]
+  name varchar(180) [not null, unique]
+  email varchar(180) [not null, unique]
+  description varchar(1000)
+  active boolean [not null, default: true]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table training_materials {
+  id uuid [pk]
+  training_id uuid [not null]
+  uploaded_by_user_id uuid [not null]
+  title varchar(180) [not null]
+  description varchar(500)
+  material_type varchar(40) [not null]
+  file_url varchar(1000) [not null]
+  cloudinary_public_id varchar(255)
+  file_size_bytes bigint
+  week_number integer [not null, default: 1]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table staff_training_access_logs {
+  id uuid [pk]
+  training_id uuid [not null]
+  full_name varchar(160) [not null]
+  email varchar(160) [not null]
+  department varchar(120) [not null]
+  assessment_score numeric(5,2)
+  passed boolean
+  assessed_at timestamp
+  completed boolean [not null, default: false]
+  completed_at timestamp
+  accessed_at timestamp [not null, default: `now()`]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table public_training_enrollments {
+  id uuid [pk]
+  public_trainee_id uuid [not null]
+  training_id uuid [not null]
+  enrolled_at timestamp [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (public_trainee_id, training_id) [unique, name: 'uq_public_training_enrollment']
+  }
+}
+
+Table firm_admin_profiles {
+  id uuid [pk]
+  user_id uuid [not null, unique]
+  firm_id uuid [not null, unique]
+  full_name varchar(160) [not null]
+  email varchar(160) [not null, unique]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table firm_delegations {
+  id uuid [pk]
+  firm_id uuid [not null]
+  delegator_profile_id uuid [not null]
+  delegated_at timestamp [not null]
+  revoked_at timestamp
+  reason varchar(500)
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table firm_agent_assignments {
+  id uuid [pk]
+  firm_delegation_id uuid [not null]
+  representative_profile_id uuid [not null]
+  assigned_by_user_id uuid [not null]
+  assigned_at timestamp [not null]
+  revoked_at timestamp
+  reason varchar(500)
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Table online_assessments {
+  id uuid [pk]
+  assessment_series_id uuid [not null]
+  version_number integer [not null]
+  training_id uuid [not null]
+  created_by_user_id uuid [not null]
+  title varchar(180) [not null]
+  instructions varchar(2000)
+  passing_score numeric(5,2) [not null]
+  status varchar(20) [not null, default: 'DRAFT']
+  duration_minutes integer [not null, default: 60]
+  attempt_limit integer [not null, default: 1]
+  available_from timestamp
+  available_until timestamp
+  randomize_questions boolean [not null, default: false]
+  randomize_options boolean [not null, default: false]
+  week_number integer
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (assessment_series_id, version_number) [unique, name: 'uq_online_assessment_version']
+    (id, training_id) [unique, name: 'uq_online_assessment_id_training']
+  }
+}
+
+Table online_assessment_questions {
+  id uuid [pk]
+  assessment_id uuid [not null]
+  prompt varchar(4000) [not null]
+  question_type varchar(30) [not null]
+  display_order integer [not null]
+  points numeric(7,2) [not null]
+  grading_rubric varchar(4000)
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (assessment_id, display_order) [unique, name: 'uq_online_assessment_question_order']
+    (id, assessment_id) [unique, name: 'uq_online_assessment_question_version']
+  }
+}
+
+Table online_assessment_options {
+  id uuid [pk]
+  question_id uuid [not null]
+  text varchar(2000) [not null]
+  display_order integer [not null]
+  is_correct boolean [not null, default: false]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (question_id, display_order) [unique, name: 'uq_online_assessment_option_order']
+    (id, question_id) [unique, name: 'uq_online_assessment_option_question']
+  }
+}
+
+Table online_assessment_attempts {
+  id uuid [pk]
+  assessment_id uuid [not null]
+  training_enrollment_id uuid [not null]
+  attempt_number integer [not null]
+  status varchar(20) [not null, default: 'IN_PROGRESS']
+  started_at timestamp [not null]
+  submitted_at timestamp
+  training_id uuid [not null]
+  deadline_at timestamp [not null]
+  expired_at timestamp
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (assessment_id, training_enrollment_id, attempt_number) [unique, name: 'uq_online_assessment_attempt_number']
+    (id, assessment_id) [unique, name: 'uq_online_assessment_attempt_version']
+  }
+}
+
+Table online_assessment_attempt_answers {
+  id uuid [pk]
+  attempt_id uuid [not null]
+  assessment_id uuid [not null]
+  question_id uuid [not null]
+  selected_option_id uuid
+  response_text varchar(4000)
+  answered_at timestamp [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (attempt_id, question_id) [unique, name: 'uq_online_assessment_attempt_question']
+  }
+}
+
+Table online_assessment_results {
+  id uuid [pk]
+  attempt_id uuid [not null, unique]
+  points_earned numeric(7,2) [not null]
+  total_points numeric(7,2) [not null]
+  score_percent numeric(5,2) [not null]
+  passed boolean [not null]
+  evaluated_at timestamp [not null]
+  is_final boolean [not null, default: true]
+  grading_revision bigint [not null, default: 0]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (id, attempt_id) [unique, name: 'uq_assessment_result_id_attempt']
+  }
+}
+
+Table online_assessment_attempt_question_order {
+  id uuid [pk]
+  attempt_id uuid [not null]
+  question_id uuid [not null]
+  assessment_id uuid [not null]
+  display_order integer [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (attempt_id, display_order) [unique, name: 'uq_attempt_question_snapshot_position']
+    (attempt_id, question_id) [unique, name: 'uq_attempt_question_snapshot_question']
+  }
+}
+
+Table online_assessment_attempt_option_order {
+  id uuid [pk]
+  attempt_id uuid [not null]
+  question_id uuid [not null]
+  option_id uuid [not null]
+  assessment_id uuid [not null]
+  display_order integer [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (attempt_id, question_id, display_order) [unique, name: 'uq_attempt_option_snapshot_position']
+    (attempt_id, question_id, option_id) [unique, name: 'uq_attempt_option_snapshot_option']
+  }
+}
+
+Table online_assessment_question_grades {
+  id uuid [pk]
+  attempt_id uuid [not null]
+  question_id uuid [not null]
+  assessment_id uuid [not null]
+  grader_user_id uuid [not null]
+  awarded_marks numeric(7,2) [not null]
+  feedback varchar(4000)
+  graded_at timestamp [not null]
+  grade_revision bigint [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (attempt_id, grade_revision) [unique, name: 'uq_assessment_question_grade_revision']
+  }
+}
+
+Table online_assessment_result_releases {
+  id uuid [pk]
+  attempt_id uuid [not null]
+  result_id uuid [not null]
+  released_by_user_id uuid [not null]
+  released_at timestamp [not null]
+  release_number integer [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (attempt_id, result_id) [unique, name: 'uq_assessment_result_release_version']
+    (attempt_id, release_number) [unique, name: 'uq_assessment_result_release_number']
+  }
+}
+
+Table system_announcement {
+  id bigint [pk, note: 'Database constraint restricts this table to the singleton id 1.']
+  announcement_text text [not null]
+}
+
+Table representative_training_material_progress {
+  id uuid [pk]
+  representative_id uuid [not null]
+  training_id uuid [not null]
+  material_id uuid [not null]
+  completed_at timestamp [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (representative_id, material_id) [unique, name: 'uq_representative_training_material_progress']
+  }
+}
+
+// Foreign-key relationships
+Ref: representative_profiles.user_id > users.id
+Ref: representative_profiles.firm_id > firms.id
+Ref: delegator_profiles.user_id > users.id
+Ref: training_institute_profiles.user_id > users.id
+Ref: trainings.training_institute_profile_id > training_institute_profiles.id
+Ref: training_requests.representative_id > representative_profiles.id
+Ref: training_requests.training_id > trainings.id
+Ref: training_requests.approved_by_delegator_id > delegator_profiles.id
+Ref: training_requests.rejected_by_delegator_id > delegator_profiles.id
+Ref: training_enrollments.representative_id > representative_profiles.id
+Ref: training_enrollments.training_id > trainings.id
+Ref: training_enrollments.training_request_id > training_requests.id
+Ref: assessment_results.training_enrollment_id > training_enrollments.id
+Ref: assessment_results.submitted_by_user_id > users.id
+Ref: agent_delegations.representative_profile_id > representative_profiles.id
+Ref: agent_delegations.delegator_profile_id > delegator_profiles.id
+Ref: agent_delegations.firm_id > firms.id
+Ref: audit_logs.actor_user_id > users.id
+Ref: training_requirements.training_id > trainings.id
+Ref: training_materials.training_id > trainings.id
+Ref: training_materials.uploaded_by_user_id > users.id
+Ref: staff_training_access_logs.training_id > trainings.id
+Ref: public_training_enrollments.training_id > trainings.id
+Ref: firm_admin_profiles.user_id > users.id
+Ref: firm_admin_profiles.firm_id > firms.id
+Ref: firm_delegations.firm_id > firms.id
+Ref: firm_delegations.delegator_profile_id > delegator_profiles.id
+Ref: firm_agent_assignments.firm_delegation_id > firm_delegations.id
+Ref: firm_agent_assignments.representative_profile_id > representative_profiles.id
+Ref: firm_agent_assignments.assigned_by_user_id > users.id
+Ref: online_assessments.training_id > trainings.id
+Ref: online_assessments.created_by_user_id > users.id
+Ref: online_assessment_questions.assessment_id > online_assessments.id
+Ref: online_assessment_options.question_id > online_assessment_questions.id
+Ref: online_assessment_attempts.assessment_id > online_assessments.id
+Ref: online_assessment_attempts.training_enrollment_id > training_enrollments.id
+Ref: online_assessment_attempts.(assessment_id, training_id) > online_assessments.(id, training_id)
+Ref: online_assessment_attempts.(training_enrollment_id, training_id) > training_enrollments.(id, training_id)
+Ref: online_assessment_attempt_answers.(attempt_id, assessment_id) > online_assessment_attempts.(id, assessment_id)
+Ref: online_assessment_attempt_answers.(question_id, assessment_id) > online_assessment_questions.(id, assessment_id)
+Ref: online_assessment_attempt_answers.(selected_option_id, question_id) > online_assessment_options.(id, question_id)
+Ref: online_assessment_results.attempt_id > online_assessment_attempts.id
+Ref: online_assessment_attempt_question_order.attempt_id > online_assessment_attempts.id
+Ref: online_assessment_attempt_question_order.question_id > online_assessment_questions.id
+Ref: online_assessment_attempt_question_order.(attempt_id, assessment_id) > online_assessment_attempts.(id, assessment_id)
+Ref: online_assessment_attempt_question_order.(question_id, assessment_id) > online_assessment_questions.(id, assessment_id)
+Ref: online_assessment_attempt_option_order.attempt_id > online_assessment_attempts.id
+Ref: online_assessment_attempt_option_order.question_id > online_assessment_questions.id
+Ref: online_assessment_attempt_option_order.option_id > online_assessment_options.id
+Ref: online_assessment_attempt_option_order.(attempt_id, assessment_id) > online_assessment_attempts.(id, assessment_id)
+Ref: online_assessment_attempt_option_order.(question_id, assessment_id) > online_assessment_questions.(id, assessment_id)
+Ref: online_assessment_attempt_option_order.(option_id, question_id) > online_assessment_options.(id, question_id)
+Ref: online_assessment_question_grades.grader_user_id > users.id
+Ref: online_assessment_question_grades.(attempt_id, assessment_id) > online_assessment_attempts.(id, assessment_id)
+Ref: online_assessment_question_grades.(question_id, assessment_id) > online_assessment_questions.(id, assessment_id)
+Ref: online_assessment_result_releases.released_by_user_id > users.id
+Ref: online_assessment_result_releases.(result_id, attempt_id) > online_assessment_results.(id, attempt_id)
+Ref: representative_training_material_progress.representative_id > representative_profiles.id
+Ref: representative_training_material_progress.training_id > trainings.id
+Ref: representative_training_material_progress.material_id > training_materials.id
+
+// Partial unique indexes in PostgreSQL:
+// uq_active_firm_assignment: firm_agent_assignments(representative_profile_id) WHERE revoked_at IS NULL
+// uq_online_attempt_active_per_enrollment: online_assessment_attempts(assessment_id, training_enrollment_id) WHERE status = 'IN_PROGRESS'

@@ -37,6 +37,14 @@ export function AppRoutes() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/public/trainings" element={<PublicTrainingsPage />} />
+      <Route
+        path="/public/trainings/:trainingId/materials"
+        element={<RepresentativeTrainingMaterialsPage />}
+      />
+      <Route
+        path="/public/assessment-attempts/:attemptId"
+        element={<RepresentativeAssessmentAttemptPage />}
+      />
       <Route path="/staff/trainings" element={<StaffTrainingsPage />} />
       <Route
         path="/"

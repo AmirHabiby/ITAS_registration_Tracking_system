@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { portalService, type Firm } from "../../services/portalService";
 
 export function AdminFirmsPage() {
+  const [form] = Form.useForm<Record<string, unknown>>();
   const [firms, setFirms] = useState<Firm[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -28,6 +29,9 @@ export function AdminFirmsPage() {
     setSubmitting(true);
     try {
       await portalService.createFirm({ ...values, enabled: values.enabled ?? true }, adminImage);
+      form.resetFields();
+      setAdminImage(undefined);
+      setAdminImageList([]);
       message.success("Firm and Firm Admin created.");
       await loadFirms();
     } catch {
@@ -40,7 +44,7 @@ export function AdminFirmsPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <Card title="Create firm and Firm Admin">
-        <Form layout="vertical" onFinish={(values) => void submit(values)} initialValues={{ enabled: true }}>
+        <Form form={form} layout="vertical" onFinish={(values) => void submit(values)} initialValues={{ enabled: true }}>
           <Form.Item name="name" label="Firm name" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="email" label="Firm email" rules={[{ required: true, type: "email" }]}><Input /></Form.Item>
           <Form.Item name="description" label="Description"><Input.TextArea /></Form.Item>

@@ -2,6 +2,7 @@ package com.aronalvarenga.rtts.modules.assessment.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,6 +14,8 @@ import com.aronalvarenga.rtts.modules.assessment.application.AssessmentGradingSe
 import com.aronalvarenga.rtts.modules.assessment.application.OnlineAssessmentService;
 import com.aronalvarenga.rtts.modules.delegator.application.DelegatorAssessmentOutcomeService;
 import com.aronalvarenga.rtts.modules.representative.application.RepresentativeTrainingMaterialService;
+import com.aronalvarenga.rtts.modules.publictraining.domain.PublicTrainingEnrollment;
+import com.aronalvarenga.rtts.modules.publictraining.domain.PublicTrainingEnrollmentRepository;
 import com.aronalvarenga.rtts.modules.delegator.domain.DelegatorProfile;
 import com.aronalvarenga.rtts.modules.delegator.domain.DelegatorProfileRepository;
 import com.aronalvarenga.rtts.modules.agentdelegation.domain.AgentDelegation;
@@ -20,6 +23,7 @@ import com.aronalvarenga.rtts.modules.agentdelegation.domain.AgentDelegationRepo
 import com.aronalvarenga.rtts.modules.assessment.web.AssessmentAnswerRequest;
 import com.aronalvarenga.rtts.modules.assessment.web.AssessmentResultDto;
 import com.aronalvarenga.rtts.modules.assessment.web.CandidateAttemptDto;
+import com.aronalvarenga.rtts.modules.assessment.web.PublicFinalAssessmentDto;
 import com.aronalvarenga.rtts.modules.assessment.web.CandidateAssessmentDto;
 import com.aronalvarenga.rtts.modules.assessment.web.CandidateAssessmentMapper;
 import com.aronalvarenga.rtts.modules.assessment.web.WrittenQuestionGradeRequest;
@@ -83,6 +87,7 @@ class OnlineAssessmentRepositoryTest {
     @Autowired private UserAccountRepository userRepository;
     @Autowired private RepresentativeRepository representativeRepository;
     @Autowired private EnrollmentRepository enrollmentRepository;
+    @Autowired private PublicTrainingEnrollmentRepository publicEnrollmentRepository;
     @Autowired private OnlineAssessmentService assessmentService;
     @Autowired private AssessmentAttemptService attemptService;
     @Autowired private AssessmentGradingService gradingService;
@@ -456,6 +461,57 @@ class OnlineAssessmentRepositoryTest {
             ResponseStatusException.class,
             () -> attemptService.start(representativeUser.getId(), published.getId()));
         assertEquals(409, limit.getStatusCode().value());
+    }
+
+    @Test
+    void publicEnrolleesCanTakePublishedFinalAssessmentsThroughTheOnlineWorkflow() {
+        training.setAccessType(com.aronalvarenga.rtts.modules.trainings.domain.TrainingAccessType.PUBLIC);
+        training.setStatus(com.aronalvarenga.rtts.modules.trainings.domain.TrainingStatus.PUBLISHED);
+        trainingRepository.save(training);
+        UUID publicTraineeId = UUID.randomUUID();
+        publicEnrollmentRepository.save(new PublicTrainingEnrollment(publicTraineeId, training.getId()));
+        OnlineAssessment published = assessmentService.publish(instituteUser.getId(), createCompleteDraft().getId());
+
+        List<PublicFinalAssessmentDto> available =
+            attemptService.listPublicFinalAssessments(publicTraineeId, training.getId());
+        assertEquals(1, available.size());
+        assertEquals(published.getId(), available.getFirst().id());
+        assertTrue(available.getFirst().canStart());
+        assertNull(available.getFirst().latestAttemptId());
+        assertNull(published.getWeekNumber());
+
+        CandidateAttemptDto started = attemptService.startPublic(
+            publicTraineeId, training.getId(), published.getId());
+        UUID questionId = started.questions().getFirst().id();
+        UUID correctOptionId = optionRepository.findByQuestion_IdOrderByDisplayOrderAsc(questionId).stream()
+            .filter(AssessmentOption::isCorrect)
+            .findFirst()
+            .orElseThrow()
+            .getId();
+        attemptService.savePublicAnswer(
+            publicTraineeId, started.id(), questionId, new AssessmentAnswerRequest(correctOptionId, null));
+
+        CandidateAttemptDto submitted = attemptService.submitPublic(publicTraineeId, started.id());
+
+        assertEquals("SUBMITTED", submitted.status());
+        AssessmentResultRecord publicResult = resultRepository
+            .findFirstByAttempt_IdAndFinalResultTrueOrderByGradingRevisionDesc(started.id())
+            .orElseThrow();
+        assertTrue(publicResult.isPassed(),
+            "score=" + publicResult.getScorePercent() + ", threshold=" + published.getPassingScore());
+        gradingService.releaseResult(instituteUser.getId(), started.id());
+        assertTrue(gradingService.getReleasedPublicCandidateResult(publicTraineeId, started.id()).passed());
+        assertThrows(
+            ResponseStatusException.class,
+            () -> gradingService.getReleasedPublicCandidateResult(UUID.randomUUID(), started.id()));
+        PublicFinalAssessmentDto completedAssessment = attemptService
+            .listPublicFinalAssessments(publicTraineeId, training.getId()).getFirst();
+        assertEquals(started.id(), completedAssessment.latestAttemptId());
+        assertFalse(completedAssessment.canStart());
+        assertEquals(published.getId(), attemptService.listEligible(representativeUser.getId()).getFirst().id());
+        assertThrows(
+            ResponseStatusException.class,
+            () -> attemptService.resumePublic(UUID.randomUUID(), started.id()));
     }
 
     @Test

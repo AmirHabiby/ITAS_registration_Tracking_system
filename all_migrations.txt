@@ -1,0 +1,1074 @@
+-- ============================================================================
+-- V1__init_schema.sql
+-- ============================================================================
+create table users (
+    id uuid primary key,
+    username varchar(120) not null unique,
+    password_hash varchar(255) not null,
+    role varchar(40) not null,
+    enabled boolean not null,
+    display_name varchar(160) not null,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table representative_profiles (
+    id uuid primary key,
+    user_id uuid not null unique references users(id),
+    full_name varchar(160) not null,
+    email varchar(160) not null unique,
+    status varchar(40) not null,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table delegator_profiles (
+    id uuid primary key,
+    user_id uuid not null unique references users(id),
+    full_name varchar(160) not null,
+    email varchar(160) not null unique,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table training_institute_profiles (
+    id uuid primary key,
+    user_id uuid not null unique references users(id),
+    name varchar(180) not null,
+    contact_email varchar(180) not null,
+    active boolean not null,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table trainings (
+    id uuid primary key,
+    training_institute_profile_id uuid not null references training_institute_profiles(id),
+    title varchar(180) not null,
+    description varchar(1000) not null,
+    passing_score numeric(5,2) not null default 70,
+    allowed_retake_attempts integer not null default 0,
+    capacity integer not null,
+    start_date date not null,
+    end_date date not null,
+    status varchar(40) not null,
+    active boolean not null,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table training_requests (
+    id uuid primary key,
+    representative_id uuid not null references representative_profiles(id),
+    training_id uuid not null references trainings(id),
+    status varchar(40) not null,
+    approved_by_delegator_id uuid references delegator_profiles(id),
+    rejected_by_delegator_id uuid references delegator_profiles(id),
+    approved_at timestamp,
+    rejected_at timestamp,
+    reviewer_username varchar(120),
+    reviewer_note varchar(500),
+    requested_at timestamp not null,
+    reviewed_at timestamp,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table training_enrollments (
+    id uuid primary key,
+    representative_id uuid not null references representative_profiles(id),
+    training_id uuid not null references trainings(id),
+    training_request_id uuid references training_requests(id),
+    status varchar(40) not null,
+    assessment_score numeric(5,2),
+    passed boolean,
+    assessment_note varchar(500),
+    assessed_at timestamp,
+    created_at timestamp not null,
+    updated_at timestamp not null,
+    constraint uq_training_enrollment unique (representative_id, training_id)
+);
+
+create table assessment_results (
+    id uuid primary key,
+    training_enrollment_id uuid not null references training_enrollments(id),
+    submitted_by_user_id uuid not null references users(id),
+    score numeric(5,2) not null,
+    passed boolean not null,
+    remarks varchar(500),
+    assessment_date timestamp not null,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table agent_delegations (
+    id uuid primary key,
+    representative_profile_id uuid not null references representative_profiles(id),
+    delegator_profile_id uuid not null references delegator_profiles(id),
+    delegated_at timestamp not null,
+    revoked_at timestamp,
+    reason varchar(500),
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+create table audit_logs (
+    id uuid primary key,
+    actor_user_id uuid references users(id),
+    action varchar(120) not null,
+    target_type varchar(120),
+    target_id uuid,
+    details varchar(2000),
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+-- ============================================================================
+-- V2__phase1_domain_stabilization.sql
+-- ============================================================================
+ALTER TABLE agent_delegations
+    ADD COLUMN status varchar(40) NOT NULL DEFAULT 'ACTIVE';
+
+ALTER TABLE assessment_results
+    ADD COLUMN passing_score_at_assessment numeric(5,2) NOT NULL DEFAULT 70.00,
+    ADD COLUMN attempt_number integer NOT NULL DEFAULT 1,
+    ADD COLUMN result_status varchar(40) NOT NULL DEFAULT 'FAILED';
+
+UPDATE assessment_results
+SET result_status = CASE WHEN passed THEN 'PASSED' ELSE 'FAILED' END,
+    passing_score_at_assessment = 70.00,
+    attempt_number = 1
+WHERE result_status IS NULL;
+
+UPDATE agent_delegations
+SET status = 'ACTIVE'
+WHERE status IS NULL;
+
+-- ============================================================================
+-- V3__add_training_requirements.sql
+-- ============================================================================
+CREATE TABLE training_requirements (
+    id uuid primary key,
+    training_id uuid not null references trainings(id),
+    name varchar(180) not null,
+    description varchar(500),
+    required boolean not null default true,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+CREATE INDEX idx_training_requirements_training_id ON training_requirements(training_id);
+
+-- ============================================================================
+-- V4__add_training_access_and_materials.sql
+-- ============================================================================
+ALTER TABLE trainings
+    ADD COLUMN access_type varchar(40) NOT NULL DEFAULT 'APPROVAL_REQUIRED',
+    ADD COLUMN staff_access_password_hash varchar(255);
+
+CREATE TABLE firms (
+    id uuid primary key,
+    name varchar(180) not null unique,
+    email varchar(180) not null unique,
+    description varchar(1000),
+    active boolean not null default true,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+ALTER TABLE agent_delegations
+    ALTER COLUMN representative_profile_id DROP NOT NULL,
+    ADD COLUMN firm_id uuid REFERENCES firms(id);
+
+CREATE TABLE training_materials (
+    id uuid primary key,
+    training_id uuid not null references trainings(id),
+    uploaded_by_user_id uuid not null references users(id),
+    title varchar(180) not null,
+    description varchar(500),
+    material_type varchar(40) not null,
+    file_url varchar(1000) not null,
+    cloudinary_public_id varchar(255),
+    file_size_bytes bigint,
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+CREATE INDEX idx_training_materials_training_id ON training_materials(training_id);
+CREATE INDEX idx_training_materials_uploaded_by ON training_materials(uploaded_by_user_id);
+
+CREATE TABLE staff_training_access_logs (
+    id uuid primary key,
+    training_id uuid not null references trainings(id),
+    full_name varchar(160) not null,
+    email varchar(160) not null,
+    department varchar(120) not null,
+    assessment_score numeric(5,2),
+    passed boolean default null,
+    assessed_at timestamp,
+    completed boolean not null default false,
+    completed_at timestamp,
+    accessed_at timestamp not null default now(),
+    created_at timestamp not null,
+    updated_at timestamp not null
+);
+
+CREATE INDEX idx_staff_access_training ON staff_training_access_logs(training_id);
+CREATE INDEX idx_staff_access_email ON staff_training_access_logs(email);
+
+CREATE INDEX idx_delegation_representative ON agent_delegations(representative_profile_id);
+CREATE INDEX idx_delegation_firm ON agent_delegations(firm_id);
+CREATE INDEX idx_delegation_delegator ON agent_delegations(delegator_profile_id);
+
+-- ============================================================================
+-- V5__constrain_training_access_types.sql
+-- ============================================================================
+UPDATE trainings
+SET access_type = 'PRIVATE'
+WHERE access_type = 'APPROVAL_REQUIRED';
+
+ALTER TABLE trainings
+    ALTER COLUMN access_type SET DEFAULT 'PRIVATE',
+    ADD CONSTRAINT chk_trainings_access_type
+    CHECK (access_type IN ('PRIVATE', 'PUBLIC', 'STAFF'));
+
+-- ============================================================================
+-- V6__add_public_training_enrollments.sql
+-- ============================================================================
+create table public_training_enrollments (
+    id uuid primary key,
+    public_trainee_id uuid not null,
+    training_id uuid not null references trainings(id),
+    enrolled_at timestamp not null,
+    created_at timestamp not null,
+    updated_at timestamp not null,
+    constraint uq_public_training_enrollment unique (public_trainee_id, training_id)
+);
+
+create index idx_public_training_enrollments_trainee
+    on public_training_enrollments(public_trainee_id);
+
+create index idx_public_training_enrollments_training
+    on public_training_enrollments(training_id);
+
+-- ============================================================================
+-- V7__add_firm_admin_and_firm_delegation.sql
+-- ============================================================================
+ALTER TABLE representative_profiles
+    ADD COLUMN firm_id uuid REFERENCES firms(id);
+
+CREATE INDEX idx_representative_firm ON representative_profiles(firm_id);
+
+CREATE TABLE firm_admin_profiles (
+    id uuid PRIMARY KEY,
+    user_id uuid NOT NULL UNIQUE REFERENCES users(id),
+    firm_id uuid NOT NULL UNIQUE REFERENCES firms(id),
+    full_name varchar(160) NOT NULL,
+    email varchar(160) NOT NULL UNIQUE,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL
+);
+
+CREATE INDEX idx_firm_admin_firm ON firm_admin_profiles(firm_id);
+
+CREATE TABLE firm_delegations (
+    id uuid PRIMARY KEY,
+    firm_id uuid NOT NULL REFERENCES firms(id),
+    delegator_profile_id uuid NOT NULL REFERENCES delegator_profiles(id),
+    delegated_at timestamp NOT NULL,
+    revoked_at timestamp,
+    reason varchar(500),
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL
+);
+
+CREATE INDEX idx_firm_delegation_firm ON firm_delegations(firm_id);
+CREATE INDEX idx_firm_delegation_delegator ON firm_delegations(delegator_profile_id);
+
+CREATE TABLE firm_agent_assignments (
+    id uuid PRIMARY KEY,
+    firm_delegation_id uuid NOT NULL REFERENCES firm_delegations(id),
+    representative_profile_id uuid NOT NULL REFERENCES representative_profiles(id),
+    assigned_by_user_id uuid NOT NULL REFERENCES users(id),
+    assigned_at timestamp NOT NULL,
+    revoked_at timestamp,
+    reason varchar(500),
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL
+);
+
+CREATE INDEX idx_firm_assignment_delegation ON firm_agent_assignments(firm_delegation_id);
+CREATE INDEX idx_firm_assignment_representative ON firm_agent_assignments(representative_profile_id);
+CREATE UNIQUE INDEX uq_active_firm_assignment
+    ON firm_agent_assignments(representative_profile_id)
+    WHERE revoked_at IS NULL;
+
+-- ============================================================================
+-- V8__add_training_material_week.sql
+-- ============================================================================
+ALTER TABLE training_materials
+    ADD COLUMN week_number integer NOT NULL DEFAULT 1;
+
+ALTER TABLE training_materials
+    ADD CONSTRAINT chk_training_materials_week_number_positive
+    CHECK (week_number > 0);
+
+-- ============================================================================
+-- V9__add_online_assessments.sql
+-- ============================================================================
+CREATE TABLE online_assessments (
+    id uuid PRIMARY KEY,
+    assessment_series_id uuid NOT NULL,
+    version_number integer NOT NULL,
+    training_id uuid NOT NULL REFERENCES trainings(id),
+    created_by_user_id uuid NOT NULL REFERENCES users(id),
+    title varchar(180) NOT NULL,
+    instructions varchar(2000),
+    passing_score numeric(5,2) NOT NULL,
+    status varchar(20) NOT NULL DEFAULT 'DRAFT',
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_online_assessment_version UNIQUE (assessment_series_id, version_number),
+    CONSTRAINT chk_online_assessment_version_positive CHECK (version_number > 0),
+    CONSTRAINT chk_online_assessment_passing_score CHECK (passing_score BETWEEN 0 AND 100),
+    CONSTRAINT chk_online_assessment_status CHECK (status IN ('DRAFT', 'PUBLISHED'))
+);
+
+CREATE INDEX idx_online_assessments_training_status
+    ON online_assessments(training_id, status);
+CREATE INDEX idx_online_assessments_series
+    ON online_assessments(assessment_series_id, version_number DESC);
+
+CREATE TABLE online_assessment_questions (
+    id uuid PRIMARY KEY,
+    assessment_id uuid NOT NULL REFERENCES online_assessments(id) ON DELETE CASCADE,
+    prompt varchar(4000) NOT NULL,
+    question_type varchar(30) NOT NULL,
+    display_order integer NOT NULL,
+    points numeric(7,2) NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_online_assessment_question_order UNIQUE (assessment_id, display_order),
+    CONSTRAINT uq_online_assessment_question_version UNIQUE (id, assessment_id),
+    CONSTRAINT chk_online_assessment_question_type CHECK (question_type IN ('MULTIPLE_CHOICE')),
+    CONSTRAINT chk_online_assessment_question_order CHECK (display_order > 0),
+    CONSTRAINT chk_online_assessment_question_points CHECK (points > 0)
+);
+
+CREATE INDEX idx_online_assessment_questions_assessment
+    ON online_assessment_questions(assessment_id, display_order);
+
+CREATE TABLE online_assessment_options (
+    id uuid PRIMARY KEY,
+    question_id uuid NOT NULL REFERENCES online_assessment_questions(id) ON DELETE CASCADE,
+    text varchar(2000) NOT NULL,
+    display_order integer NOT NULL,
+    is_correct boolean NOT NULL DEFAULT false,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_online_assessment_option_order UNIQUE (question_id, display_order),
+    CONSTRAINT uq_online_assessment_option_question UNIQUE (id, question_id),
+    CONSTRAINT chk_online_assessment_option_order CHECK (display_order > 0)
+);
+
+CREATE INDEX idx_online_assessment_options_question
+    ON online_assessment_options(question_id, display_order);
+
+CREATE TABLE online_assessment_attempts (
+    id uuid PRIMARY KEY,
+    assessment_id uuid NOT NULL REFERENCES online_assessments(id),
+    training_enrollment_id uuid NOT NULL REFERENCES training_enrollments(id),
+    attempt_number integer NOT NULL,
+    status varchar(20) NOT NULL DEFAULT 'IN_PROGRESS',
+    started_at timestamp NOT NULL,
+    submitted_at timestamp,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_online_assessment_attempt_number
+        UNIQUE (assessment_id, training_enrollment_id, attempt_number),
+    CONSTRAINT uq_online_assessment_attempt_version UNIQUE (id, assessment_id),
+    CONSTRAINT chk_online_assessment_attempt_number CHECK (attempt_number > 0),
+    CONSTRAINT chk_online_assessment_attempt_status
+        CHECK (status IN ('IN_PROGRESS', 'SUBMITTED', 'EXPIRED'))
+);
+
+CREATE INDEX idx_online_assessment_attempts_enrollment
+    ON online_assessment_attempts(training_enrollment_id, started_at DESC);
+CREATE INDEX idx_online_assessment_attempts_status
+    ON online_assessment_attempts(status);
+
+CREATE TABLE online_assessment_attempt_answers (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL,
+    assessment_id uuid NOT NULL,
+    question_id uuid NOT NULL,
+    selected_option_id uuid,
+    answered_at timestamp NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_online_assessment_attempt_question UNIQUE (attempt_id, question_id),
+    CONSTRAINT fk_online_answer_attempt_version
+        FOREIGN KEY (attempt_id, assessment_id)
+        REFERENCES online_assessment_attempts(id, assessment_id) ON DELETE CASCADE,
+    CONSTRAINT fk_online_answer_question_version
+        FOREIGN KEY (question_id, assessment_id)
+        REFERENCES online_assessment_questions(id, assessment_id),
+    CONSTRAINT fk_online_answer_selected_option
+        FOREIGN KEY (selected_option_id, question_id)
+        REFERENCES online_assessment_options(id, question_id)
+);
+
+CREATE INDEX idx_online_assessment_answers_attempt
+    ON online_assessment_attempt_answers(attempt_id);
+
+CREATE TABLE online_assessment_results (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL UNIQUE REFERENCES online_assessment_attempts(id),
+    points_earned numeric(7,2) NOT NULL,
+    total_points numeric(7,2) NOT NULL,
+    score_percent numeric(5,2) NOT NULL,
+    passed boolean NOT NULL,
+    evaluated_at timestamp NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT chk_online_result_points CHECK (points_earned >= 0 AND total_points > 0),
+    CONSTRAINT chk_online_result_score CHECK (score_percent BETWEEN 0 AND 100)
+);
+
+CREATE FUNCTION prevent_published_assessment_mutation() RETURNS trigger AS $$
+BEGIN
+    IF OLD.status = 'PUBLISHED' THEN
+        RAISE EXCEPTION 'Published assessment versions are immutable'
+            USING ERRCODE = '55000';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_online_assessment_immutable
+    BEFORE UPDATE OR DELETE ON online_assessments
+    FOR EACH ROW EXECUTE FUNCTION prevent_published_assessment_mutation();
+
+CREATE FUNCTION prevent_published_assessment_question_mutation() RETURNS trigger AS $$
+DECLARE
+    parent_status varchar(20);
+BEGIN
+    IF TG_OP <> 'INSERT' THEN
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = OLD.assessment_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Questions in published assessment versions are immutable'
+                USING ERRCODE = '55000';
+        END IF;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = NEW.assessment_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Questions cannot be added to published assessment versions'
+                USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+    END IF;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_online_assessment_question_immutable
+    BEFORE INSERT OR UPDATE OR DELETE ON online_assessment_questions
+    FOR EACH ROW EXECUTE FUNCTION prevent_published_assessment_question_mutation();
+
+CREATE FUNCTION prevent_published_assessment_option_mutation() RETURNS trigger AS $$
+DECLARE
+    parent_status varchar(20);
+    parent_question_id uuid;
+BEGIN
+    IF TG_OP <> 'INSERT' THEN
+        SELECT assessment_id INTO parent_question_id
+        FROM online_assessment_questions
+        WHERE id = OLD.question_id;
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = parent_question_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Options in published assessment versions are immutable'
+                USING ERRCODE = '55000';
+        END IF;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        SELECT assessment_id INTO parent_question_id
+        FROM online_assessment_questions
+        WHERE id = NEW.question_id;
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = parent_question_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Options cannot be added to published assessment versions'
+                USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+    END IF;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_online_assessment_option_immutable
+    BEFORE INSERT OR UPDATE OR DELETE ON online_assessment_options
+    FOR EACH ROW EXECUTE FUNCTION prevent_published_assessment_option_mutation();
+
+-- ============================================================================
+-- V10__bind_online_attempts_to_training.sql
+-- ============================================================================
+ALTER TABLE online_assessments
+    ADD CONSTRAINT uq_online_assessment_id_training UNIQUE (id, training_id);
+
+ALTER TABLE training_enrollments
+    ADD CONSTRAINT uq_training_enrollment_id_training UNIQUE (id, training_id);
+
+ALTER TABLE online_assessment_attempts
+    ADD COLUMN training_id uuid;
+
+UPDATE online_assessment_attempts attempt
+SET training_id = assessment.training_id
+FROM online_assessments assessment
+WHERE assessment.id = attempt.assessment_id;
+
+ALTER TABLE online_assessment_attempts
+    ALTER COLUMN training_id SET NOT NULL,
+    ADD CONSTRAINT fk_online_attempt_assessment_training
+        FOREIGN KEY (assessment_id, training_id)
+        REFERENCES online_assessments(id, training_id),
+    ADD CONSTRAINT fk_online_attempt_enrollment_training
+        FOREIGN KEY (training_enrollment_id, training_id)
+        REFERENCES training_enrollments(id, training_id);
+
+-- ============================================================================
+-- V11__configure_online_assessments.sql
+-- ============================================================================
+ALTER TABLE online_assessments
+    ADD COLUMN duration_minutes integer NOT NULL DEFAULT 60,
+    ADD COLUMN attempt_limit integer NOT NULL DEFAULT 1,
+    ADD COLUMN available_from timestamp,
+    ADD COLUMN available_until timestamp,
+    ADD COLUMN randomize_questions boolean NOT NULL DEFAULT false,
+    ADD COLUMN randomize_options boolean NOT NULL DEFAULT false,
+    ADD CONSTRAINT chk_online_assessment_duration CHECK (duration_minutes BETWEEN 1 AND 1440),
+    ADD CONSTRAINT chk_online_assessment_attempt_limit CHECK (attempt_limit BETWEEN 1 AND 100),
+    ADD CONSTRAINT chk_online_assessment_availability
+        CHECK (available_until IS NULL OR available_from IS NULL OR available_until > available_from);
+
+ALTER TABLE online_assessment_questions
+    ADD COLUMN grading_rubric varchar(4000),
+    DROP CONSTRAINT chk_online_assessment_question_type,
+    ADD CONSTRAINT chk_online_assessment_question_type
+        CHECK (question_type IN ('MULTIPLE_CHOICE', 'WRITTEN_RESPONSE')),
+    ADD CONSTRAINT chk_online_assessment_question_type_rubric
+        CHECK (
+            (question_type = 'MULTIPLE_CHOICE' AND grading_rubric IS NULL)
+            OR
+            (question_type = 'WRITTEN_RESPONSE' AND grading_rubric IS NOT NULL)
+        );
+
+CREATE INDEX idx_online_assessments_availability
+    ON online_assessments(status, available_from, available_until);
+
+-- ============================================================================
+-- V12__add_assessment_attempt_runtime.sql
+-- ============================================================================
+ALTER TABLE online_assessment_attempts
+    ADD COLUMN deadline_at timestamp,
+    ADD COLUMN expired_at timestamp;
+
+UPDATE online_assessment_attempts attempt
+SET deadline_at = attempt.started_at + assessment.duration_minutes * INTERVAL '1 minute'
+FROM online_assessments assessment
+WHERE assessment.id = attempt.assessment_id;
+
+ALTER TABLE online_assessment_attempts
+    ALTER COLUMN deadline_at SET NOT NULL;
+
+ALTER TABLE online_assessment_attempt_answers
+    ADD COLUMN response_text varchar(4000),
+    ADD CONSTRAINT chk_online_answer_single_response
+        CHECK (selected_option_id IS NULL OR response_text IS NULL);
+
+ALTER TABLE online_assessment_results
+    ADD COLUMN is_final boolean NOT NULL DEFAULT true;
+
+CREATE TABLE online_assessment_attempt_question_order (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL REFERENCES online_assessment_attempts(id) ON DELETE CASCADE,
+    question_id uuid NOT NULL REFERENCES online_assessment_questions(id),
+    assessment_id uuid NOT NULL,
+    display_order integer NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_attempt_question_snapshot_position UNIQUE (attempt_id, display_order),
+    CONSTRAINT uq_attempt_question_snapshot_question UNIQUE (attempt_id, question_id),
+    CONSTRAINT chk_attempt_question_snapshot_order CHECK (display_order > 0),
+    CONSTRAINT fk_attempt_question_snapshot_assessment
+        FOREIGN KEY (attempt_id, assessment_id)
+        REFERENCES online_assessment_attempts(id, assessment_id) ON DELETE CASCADE,
+    CONSTRAINT fk_attempt_question_snapshot_question
+        FOREIGN KEY (question_id, assessment_id)
+        REFERENCES online_assessment_questions(id, assessment_id)
+);
+
+INSERT INTO online_assessment_attempt_question_order
+    (id, attempt_id, question_id, assessment_id, display_order, created_at, updated_at)
+SELECT
+    md5(attempt.id::text || question.id::text)::uuid,
+    attempt.id,
+    question.id,
+    attempt.assessment_id,
+    question.display_order,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP
+FROM online_assessment_attempts attempt
+JOIN online_assessment_questions question ON question.assessment_id = attempt.assessment_id;
+
+CREATE TABLE online_assessment_attempt_option_order (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL REFERENCES online_assessment_attempts(id) ON DELETE CASCADE,
+    question_id uuid NOT NULL REFERENCES online_assessment_questions(id),
+    option_id uuid NOT NULL REFERENCES online_assessment_options(id),
+    assessment_id uuid NOT NULL,
+    display_order integer NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_attempt_option_snapshot_position UNIQUE (attempt_id, question_id, display_order),
+    CONSTRAINT uq_attempt_option_snapshot_option UNIQUE (attempt_id, question_id, option_id),
+    CONSTRAINT chk_attempt_option_snapshot_order CHECK (display_order > 0),
+    CONSTRAINT fk_attempt_option_snapshot_assessment
+        FOREIGN KEY (attempt_id, assessment_id)
+        REFERENCES online_assessment_attempts(id, assessment_id) ON DELETE CASCADE,
+    CONSTRAINT fk_attempt_option_snapshot_question
+        FOREIGN KEY (question_id, assessment_id)
+        REFERENCES online_assessment_questions(id, assessment_id),
+    CONSTRAINT fk_attempt_option_snapshot_option
+        FOREIGN KEY (option_id, question_id)
+        REFERENCES online_assessment_options(id, question_id)
+);
+
+INSERT INTO online_assessment_attempt_option_order
+    (id, attempt_id, question_id, option_id, assessment_id, display_order, created_at, updated_at)
+SELECT
+    md5(attempt.id::text || option.id::text)::uuid,
+    attempt.id,
+    question.id,
+    option.id,
+    attempt.assessment_id,
+    option.display_order,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP
+FROM online_assessment_attempts attempt
+JOIN online_assessment_questions question ON question.assessment_id = attempt.assessment_id
+JOIN online_assessment_options option ON option.question_id = question.id;
+
+CREATE UNIQUE INDEX uq_online_attempt_active_per_enrollment
+    ON online_assessment_attempts (assessment_id, training_enrollment_id)
+    WHERE status = 'IN_PROGRESS';
+
+CREATE INDEX idx_online_assessment_attempts_deadline
+    ON online_assessment_attempts(status, deadline_at);
+
+CREATE FUNCTION prevent_closed_attempt_answer_mutation() RETURNS trigger AS $$
+DECLARE
+    attempt_status varchar(20);
+    target_attempt_id uuid;
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        target_attempt_id := OLD.attempt_id;
+    ELSE
+        target_attempt_id := NEW.attempt_id;
+    END IF;
+    SELECT status INTO attempt_status
+    FROM online_assessment_attempts
+    WHERE id = target_attempt_id;
+    IF attempt_status <> 'IN_PROGRESS' THEN
+        RAISE EXCEPTION 'Answers for closed assessment attempts are immutable'
+            USING ERRCODE = '55000';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_closed_attempt_answer_immutable
+    BEFORE INSERT OR UPDATE OR DELETE ON online_assessment_attempt_answers
+    FOR EACH ROW EXECUTE FUNCTION prevent_closed_attempt_answer_mutation();
+
+-- ============================================================================
+-- V13__add_assessment_grading_and_result_release.sql
+-- ============================================================================
+ALTER TABLE online_assessment_results
+    DROP CONSTRAINT online_assessment_results_attempt_id_key,
+    ADD CONSTRAINT uq_assessment_result_id_attempt UNIQUE (id, attempt_id),
+    ADD COLUMN grading_revision bigint NOT NULL DEFAULT 0;
+
+CREATE TABLE online_assessment_question_grades (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL,
+    question_id uuid NOT NULL,
+    assessment_id uuid NOT NULL,
+    grader_user_id uuid NOT NULL REFERENCES users(id),
+    awarded_marks numeric(7,2) NOT NULL,
+    feedback varchar(4000),
+    graded_at timestamp NOT NULL,
+    grade_revision bigint NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT chk_assessment_question_grade_marks CHECK (awarded_marks >= 0),
+    CONSTRAINT chk_assessment_question_grade_revision CHECK (grade_revision > 0),
+    CONSTRAINT uq_assessment_question_grade_revision UNIQUE (attempt_id, grade_revision),
+    CONSTRAINT fk_assessment_question_grade_attempt
+        FOREIGN KEY (attempt_id, assessment_id)
+        REFERENCES online_assessment_attempts(id, assessment_id),
+    CONSTRAINT fk_assessment_question_grade_question
+        FOREIGN KEY (question_id, assessment_id)
+        REFERENCES online_assessment_questions(id, assessment_id)
+);
+
+CREATE INDEX idx_assessment_question_grades_latest
+    ON online_assessment_question_grades(attempt_id, question_id, grade_revision DESC);
+
+CREATE TABLE online_assessment_result_releases (
+    id uuid PRIMARY KEY,
+    attempt_id uuid NOT NULL,
+    result_id uuid NOT NULL,
+    released_by_user_id uuid NOT NULL REFERENCES users(id),
+    released_at timestamp NOT NULL,
+    release_number integer NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_assessment_result_release_version UNIQUE (attempt_id, result_id),
+    CONSTRAINT uq_assessment_result_release_number UNIQUE (attempt_id, release_number),
+    CONSTRAINT chk_assessment_result_release_number CHECK (release_number > 0),
+    CONSTRAINT fk_assessment_result_release_version
+        FOREIGN KEY (result_id, attempt_id)
+        REFERENCES online_assessment_results(id, attempt_id)
+);
+
+CREATE INDEX idx_assessment_result_release_latest
+    ON online_assessment_result_releases(attempt_id, release_number DESC);
+
+CREATE FUNCTION prevent_assessment_history_mutation() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'Assessment grading and release history is immutable'
+        USING ERRCODE = '55000';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_assessment_question_grade_immutable
+    BEFORE UPDATE OR DELETE ON online_assessment_question_grades
+    FOR EACH ROW EXECUTE FUNCTION prevent_assessment_history_mutation();
+
+CREATE TRIGGER trg_assessment_result_immutable
+    BEFORE UPDATE OR DELETE ON online_assessment_results
+    FOR EACH ROW EXECUTE FUNCTION prevent_assessment_history_mutation();
+
+CREATE TRIGGER trg_assessment_result_release_immutable
+    BEFORE UPDATE OR DELETE ON online_assessment_result_releases
+    FOR EACH ROW EXECUTE FUNCTION prevent_assessment_history_mutation();
+
+-- ============================================================================
+-- V14__add_system_announcement.sql
+-- ============================================================================
+CREATE TABLE system_announcement (
+    id BIGINT PRIMARY KEY CHECK (id = 1),
+    announcement_text TEXT NOT NULL
+);
+
+-- ============================================================================
+-- V15__cascade_training_deletion.sql
+-- ============================================================================
+ALTER TABLE training_materials
+    DROP CONSTRAINT training_materials_training_id_fkey,
+    ADD CONSTRAINT fk_training_materials_training
+        FOREIGN KEY (training_id) REFERENCES trainings(id) ON DELETE CASCADE;
+
+ALTER TABLE staff_training_access_logs
+    DROP CONSTRAINT staff_training_access_logs_training_id_fkey,
+    ADD CONSTRAINT fk_staff_training_access_logs_training
+        FOREIGN KEY (training_id) REFERENCES trainings(id) ON DELETE CASCADE;
+
+ALTER TABLE training_requirements
+    DROP CONSTRAINT training_requirements_training_id_fkey,
+    ADD CONSTRAINT fk_training_requirements_training
+        FOREIGN KEY (training_id) REFERENCES trainings(id) ON DELETE CASCADE;
+
+ALTER TABLE training_requests
+    DROP CONSTRAINT training_requests_training_id_fkey,
+    ADD CONSTRAINT fk_training_requests_training
+        FOREIGN KEY (training_id) REFERENCES trainings(id) ON DELETE CASCADE;
+
+ALTER TABLE training_enrollments
+    DROP CONSTRAINT training_enrollments_training_id_fkey,
+    DROP CONSTRAINT training_enrollments_training_request_id_fkey,
+    ADD CONSTRAINT fk_training_enrollments_training
+        FOREIGN KEY (training_id) REFERENCES trainings(id) ON DELETE CASCADE,
+    ADD CONSTRAINT fk_training_enrollments_training_request
+        FOREIGN KEY (training_request_id) REFERENCES training_requests(id) ON DELETE CASCADE;
+
+ALTER TABLE public_training_enrollments
+    DROP CONSTRAINT public_training_enrollments_training_id_fkey,
+    ADD CONSTRAINT fk_public_training_enrollments_training
+        FOREIGN KEY (training_id) REFERENCES trainings(id) ON DELETE CASCADE;
+
+ALTER TABLE assessment_results
+    DROP CONSTRAINT assessment_results_training_enrollment_id_fkey,
+    ADD CONSTRAINT fk_assessment_results_training_enrollment
+        FOREIGN KEY (training_enrollment_id) REFERENCES training_enrollments(id) ON DELETE CASCADE;
+
+ALTER TABLE online_assessments
+    DROP CONSTRAINT online_assessments_training_id_fkey,
+    ADD CONSTRAINT fk_online_assessments_training
+        FOREIGN KEY (training_id) REFERENCES trainings(id) ON DELETE CASCADE;
+
+ALTER TABLE online_assessment_attempts
+    DROP CONSTRAINT online_assessment_attempts_assessment_id_fkey,
+    DROP CONSTRAINT online_assessment_attempts_training_enrollment_id_fkey,
+    DROP CONSTRAINT fk_online_attempt_assessment_training,
+    DROP CONSTRAINT fk_online_attempt_enrollment_training,
+    ADD CONSTRAINT fk_online_attempt_assessment
+        FOREIGN KEY (assessment_id) REFERENCES online_assessments(id) ON DELETE CASCADE,
+    ADD CONSTRAINT fk_online_attempt_enrollment
+        FOREIGN KEY (training_enrollment_id) REFERENCES training_enrollments(id) ON DELETE CASCADE,
+    ADD CONSTRAINT fk_online_attempt_assessment_training
+        FOREIGN KEY (assessment_id, training_id)
+        REFERENCES online_assessments(id, training_id) ON DELETE CASCADE,
+    ADD CONSTRAINT fk_online_attempt_enrollment_training
+        FOREIGN KEY (training_enrollment_id, training_id)
+        REFERENCES training_enrollments(id, training_id) ON DELETE CASCADE;
+
+ALTER TABLE online_assessment_results
+    DROP CONSTRAINT online_assessment_results_attempt_id_fkey,
+    ADD CONSTRAINT fk_online_assessment_results_attempt
+        FOREIGN KEY (attempt_id) REFERENCES online_assessment_attempts(id) ON DELETE CASCADE;
+
+ALTER TABLE online_assessment_question_grades
+    DROP CONSTRAINT fk_assessment_question_grade_attempt,
+    ADD CONSTRAINT fk_assessment_question_grade_attempt
+        FOREIGN KEY (attempt_id, assessment_id)
+        REFERENCES online_assessment_attempts(id, assessment_id) ON DELETE CASCADE;
+
+ALTER TABLE online_assessment_result_releases
+    DROP CONSTRAINT fk_assessment_result_release_version,
+    ADD CONSTRAINT fk_assessment_result_release_version
+        FOREIGN KEY (result_id, attempt_id)
+        REFERENCES online_assessment_results(id, attempt_id) ON DELETE CASCADE;
+
+CREATE OR REPLACE FUNCTION prevent_published_assessment_mutation() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('app.training_deletion', true) = 'true' THEN
+        RETURN OLD;
+    END IF;
+    IF OLD.status = 'PUBLISHED' THEN
+        RAISE EXCEPTION 'Published assessment versions are immutable'
+            USING ERRCODE = '55000';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION prevent_published_assessment_question_mutation() RETURNS trigger AS $$
+DECLARE
+    parent_status varchar(20);
+BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('app.training_deletion', true) = 'true' THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = OLD.assessment_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Questions in published assessment versions are immutable'
+                USING ERRCODE = '55000';
+        END IF;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = NEW.assessment_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Questions cannot be added to published assessment versions'
+                USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+    END IF;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION prevent_published_assessment_option_mutation() RETURNS trigger AS $$
+DECLARE
+    parent_status varchar(20);
+    parent_question_id uuid;
+BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('app.training_deletion', true) = 'true' THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+        SELECT assessment_id INTO parent_question_id
+        FROM online_assessment_questions
+        WHERE id = OLD.question_id;
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = parent_question_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Options in published assessment versions are immutable'
+                USING ERRCODE = '55000';
+        END IF;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        SELECT assessment_id INTO parent_question_id
+        FROM online_assessment_questions
+        WHERE id = NEW.question_id;
+        SELECT status INTO parent_status
+        FROM online_assessments
+        WHERE id = parent_question_id;
+        IF parent_status = 'PUBLISHED' THEN
+            RAISE EXCEPTION 'Options cannot be added to published assessment versions'
+                USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+    END IF;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION prevent_assessment_history_mutation() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('app.training_deletion', true) = 'true' THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'Assessment grading and release history is immutable'
+        USING ERRCODE = '55000';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION prevent_closed_attempt_answer_mutation() RETURNS trigger AS $$
+DECLARE
+    attempt_status varchar(20);
+    target_attempt_id uuid;
+BEGIN
+    IF TG_OP = 'DELETE' AND current_setting('app.training_deletion', true) = 'true' THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        target_attempt_id := OLD.attempt_id;
+    ELSE
+        target_attempt_id := NEW.attempt_id;
+    END IF;
+    SELECT status INTO attempt_status
+    FROM online_assessment_attempts
+    WHERE id = target_attempt_id;
+    IF attempt_status <> 'IN_PROGRESS' THEN
+        RAISE EXCEPTION 'Answers for closed assessment attempts are immutable'
+            USING ERRCODE = '55000';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- ============================================================================
+-- V16__add_representative_training_material_progress.sql
+-- ============================================================================
+CREATE TABLE representative_training_material_progress (
+    id uuid PRIMARY KEY,
+    representative_id uuid NOT NULL REFERENCES representative_profiles(id) ON DELETE CASCADE,
+    training_id uuid NOT NULL REFERENCES trainings(id) ON DELETE CASCADE,
+    material_id uuid NOT NULL REFERENCES training_materials(id) ON DELETE CASCADE,
+    completed_at timestamp NOT NULL,
+    created_at timestamp NOT NULL,
+    updated_at timestamp NOT NULL,
+    CONSTRAINT uq_representative_training_material_progress
+        UNIQUE (representative_id, material_id)
+);
+
+CREATE INDEX idx_representative_training_material_progress_training
+    ON representative_training_material_progress(representative_id, training_id);
+
+-- ============================================================================
+-- V17__add_user_profile_image_url.sql
+-- ============================================================================
+alter table users
+    add column profile_image_url varchar(2048);
+
+-- ============================================================================
+-- V18__associate_assessments_with_training_weeks.sql
+-- ============================================================================
+ALTER TABLE online_assessments
+    ADD COLUMN week_number integer;
+
+ALTER TABLE online_assessments
+    ADD CONSTRAINT ck_online_assessment_week_number
+        CHECK (week_number IS NULL OR week_number > 0);
+
+-- ============================================================================
+-- V19__mark_representatives_trained_after_passed_final_assessments.sql
+-- ============================================================================
+WITH passed_final_results AS (
+    SELECT DISTINCT ON (attempt.training_enrollment_id)
+        attempt.training_enrollment_id,
+        result.score_percent,
+        assessment.title AS assessment_title,
+        result_release.released_at
+    FROM online_assessment_attempts attempt
+    JOIN online_assessments assessment
+        ON assessment.id = attempt.assessment_id
+    JOIN online_assessment_results result
+        ON result.attempt_id = attempt.id
+       AND result.is_final = TRUE
+       AND result.passed = TRUE
+    JOIN online_assessment_result_releases result_release
+        ON result_release.attempt_id = attempt.id
+       AND result_release.result_id = result.id
+    WHERE assessment.week_number IS NULL
+    ORDER BY attempt.training_enrollment_id, result_release.released_at DESC
+)
+UPDATE training_enrollments enrollment
+SET assessment_score = passed.score_percent,
+    passed = TRUE,
+    assessment_note = passed.assessment_title,
+    assessed_at = passed.released_at,
+    status = 'COMPLETED',
+    updated_at = CURRENT_TIMESTAMP
+FROM passed_final_results passed
+WHERE enrollment.id = passed.training_enrollment_id;
+
+UPDATE representative_profiles representative
+SET status = 'TRAINED',
+    updated_at = CURRENT_TIMESTAMP
+WHERE EXISTS (
+    SELECT 1
+    FROM training_enrollments enrollment
+    JOIN online_assessment_attempts attempt
+        ON attempt.training_enrollment_id = enrollment.id
+    JOIN online_assessments assessment
+        ON assessment.id = attempt.assessment_id
+    JOIN online_assessment_results result
+        ON result.attempt_id = attempt.id
+       AND result.is_final = TRUE
+       AND result.passed = TRUE
+    JOIN online_assessment_result_releases result_release
+        ON result_release.attempt_id = attempt.id
+       AND result_release.result_id = result.id
+    WHERE enrollment.representative_id = representative.id
+      AND assessment.week_number IS NULL
+);
+

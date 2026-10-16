@@ -2,8 +2,12 @@ package com.aronalvarenga.rtts.modules.dashboard.application;
 
 import com.aronalvarenga.rtts.modules.dashboard.domain.SystemAnnouncement;
 import com.aronalvarenga.rtts.modules.dashboard.domain.SystemAnnouncementRepository;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 @Service
 public class SystemAnnouncementService {
@@ -15,17 +19,20 @@ public class SystemAnnouncementService {
     }
 
     @Transactional(readOnly = true)
-    public String getAnnouncement() {
-        return announcementRepository.findById(SystemAnnouncement.SINGLETON_ID)
-            .map(SystemAnnouncement::getText)
-            .orElse("");
+    public List<SystemAnnouncement> listAnnouncements() {
+        return announcementRepository.findAllByOrderByCreatedAtDesc();
     }
 
     @Transactional
-    public String updateAnnouncement(String text) {
-        SystemAnnouncement announcement = announcementRepository.findById(SystemAnnouncement.SINGLETON_ID)
-            .orElseGet(() -> new SystemAnnouncement(text));
-        announcement.updateText(text);
-        return announcementRepository.save(announcement).getText();
+    public SystemAnnouncement createAnnouncement(String text) {
+        return announcementRepository.save(new SystemAnnouncement(text));
+    }
+
+    @Transactional
+    public void deleteAnnouncement(UUID id) {
+        if (!announcementRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Notification not found");
+        }
+        announcementRepository.deleteById(id);
     }
 }

@@ -1,18 +1,21 @@
 package com.aronalvarenga.rtts.modules.dashboard.domain;
 
+import com.aronalvarenga.rtts.shared.domain.AuditableEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.UUID;
 
 @Entity
-@Table(name = "system_announcement")
-public class SystemAnnouncement {
-
-    public static final long SINGLETON_ID = 1L;
+@Table(name = "system_announcements")
+public class SystemAnnouncement extends AuditableEntity {
 
     @Id
-    private Long id;
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private UUID id;
 
     @Column(name = "announcement_text", nullable = false, columnDefinition = "TEXT")
     private String text;
@@ -21,7 +24,6 @@ public class SystemAnnouncement {
     }
 
     public SystemAnnouncement(String text) {
-        this.id = SINGLETON_ID;
         updateText(text);
     }
 
@@ -32,7 +34,7 @@ public class SystemAnnouncement {
         this.text = text;
     }
 
-    public Long getId() {
+    public UUID getId() {
         return id;
     }
 

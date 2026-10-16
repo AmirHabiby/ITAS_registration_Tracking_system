@@ -1,4 +1,5 @@
 import { Alert, Button, Card, Descriptions, Modal, Space, Table, Tag, Typography, message } from "antd";
+import axios from "axios";
 import { useEffect, useState } from "react";
 import { portalService, type RepresentativeResult } from "../../services/portalService";
 import {
@@ -14,6 +15,7 @@ export function RepresentativeResultsPage() {
   const [error, setError] = useState<string | null>(null);
   const [resultDetail, setResultDetail] = useState<AssessmentResult | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [downloadingTrainingId, setDownloadingTrainingId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -38,6 +40,35 @@ export function RepresentativeResultsPage() {
       message.error("This assessment result is not available or has not been released.");
     } finally {
       setDetailLoading(false);
+    }
+  }
+
+  async function downloadCertificate(result: RepresentativeResult) {
+    setDownloadingTrainingId(result.trainingId);
+    try {
+      const response = await portalService.downloadCertificate(result.trainingId);
+      const disposition = response.headers["content-disposition"] as string | undefined;
+      const filenameMatch = disposition?.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+      const filename = filenameMatch
+        ? decodeURIComponent(filenameMatch[1] ?? filenameMatch[2])
+        : `certificate-${result.trainingId}.pdf`;
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (error) {
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      if (status === 409) {
+        message.error("A passed final assessment is required to download this certificate.");
+      } else {
+        message.error("Unable to download the certificate. Please try again.");
+      }
+    } finally {
+      setDownloadingTrainingId(null);
     }
   }
 
@@ -86,6 +117,20 @@ export function RepresentativeResultsPage() {
             { title: "Assessed", dataIndex: "assessedAt", render: (value: string | null) => value ? new Date(value).toLocaleString() : "Pending" },
             { title: "Status", dataIndex: "status" },
             { title: "Note", dataIndex: "assessmentNote" },
+            {
+              title: "Certificate",
+              key: "certificate",
+              render: (_: unknown, result: RepresentativeResult) => result.status === "COMPLETED" && result.passed
+                ? <Button
+                    type="primary"
+                    loading={downloadingTrainingId === result.trainingId}
+                    disabled={downloadingTrainingId !== null && downloadingTrainingId !== result.trainingId}
+                    onClick={() => void downloadCertificate(result)}
+                  >
+                    Download PDF
+                  </Button>
+                : <Typography.Text type="secondary">Available after passing</Typography.Text>,
+            },
           ]}
           scroll={{ x: 650 }}
         />

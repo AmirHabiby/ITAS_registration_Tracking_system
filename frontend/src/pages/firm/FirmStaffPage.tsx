@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { portalService, type FirmStaff } from "../../services/portalService";
 
 export function FirmStaffPage() {
+  const [form] = Form.useForm<Record<string, unknown>>();
   const [staff, setStaff] = useState<FirmStaff[]>([]);
   const [delegated, setDelegated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -27,6 +28,7 @@ export function FirmStaffPage() {
     setCreating(true);
     try {
       await portalService.createFirmStaff({ ...values, enabled: values.enabled ?? true });
+      form.resetFields();
       message.success("Staff member created.");
       await load();
     } catch {
@@ -45,7 +47,7 @@ export function FirmStaffPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <Card title="Add staff member">
-        <Form layout="vertical" onFinish={(values) => void createStaff(values)} initialValues={{ enabled: true }}>
+        <Form form={form} layout="vertical" onFinish={(values) => void createStaff(values)} initialValues={{ enabled: true }}>
           <Form.Item name="username" label="Username" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="password" label="Temporary password" rules={[{ required: true, min: 8 }]}><Input.Password /></Form.Item>
           <Form.Item name="displayName" label="Display name" rules={[{ required: true }]}><Input /></Form.Item>
