@@ -1,4 +1,9 @@
-import { Alert, Button, Card, Col, Popconfirm, Row, Space, Statistic, Table, Tag, message } from "antd";
+import {
+  ClockCircleOutlined,
+  SafetyCertificateOutlined,
+  TeamOutlined,
+} from "@ant-design/icons";
+import { Alert, Button, Card, Col, Popconfirm, Row, Space, Table, Tag, message } from "antd";
 import { useEffect, useState } from "react";
 import { apiClient } from "../../services/apiClient";
 import { portalService, type User } from "../../services/portalService";
@@ -89,27 +94,81 @@ export function AdminUsersPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       {metricsError && <Alert message={metricsError} type="error" showIcon />}
-      {metrics && (
-        <Row gutter={16} className="dashboard-cards-row admin-dashboard-cards admin-users-metrics">
-          {userPageMetricKeys.map((key, index) => (
-            <Col
-              span={8}
-              key={key}
-              className={
-                index === 0
-                  ? "admin-dashboard-card-column-1"
-                  : index === 1
-                    ? "admin-dashboard-card-column-2"
-                    : "admin-users-metric-column-3"
-              }
-            >
-              <Card>
-                <Statistic title={key} value={metrics[key]} />
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      )}
+      {metrics && (() => {
+        const userCards = [
+          {
+            key: "totalTrainedRepresentatives",
+            label: "Trained Representatives",
+            value: metrics.totalTrainedRepresentatives,
+            icon: <TeamOutlined />,
+            accentColor: "#69c0ff",
+            accentBorder: "rgba(105, 192, 255, 0.45)",
+            iconBg: "rgba(105, 192, 255, 0.22)",
+          },
+          {
+            key: "totalAgents",
+            label: "Total Agents",
+            value: metrics.totalAgents,
+            icon: <SafetyCertificateOutlined />,
+            accentColor: "#d3adf7",
+            accentBorder: "rgba(211, 173, 247, 0.45)",
+            iconBg: "rgba(211, 173, 247, 0.22)",
+          },
+          {
+            key: "pendingRequests",
+            label: "Pending Requests",
+            value: metrics.pendingRequests,
+            icon: <ClockCircleOutlined />,
+            accentColor: "#ff9c6e",
+            accentBorder: "rgba(255, 156, 110, 0.45)",
+            iconBg: "rgba(255, 156, 110, 0.22)",
+          },
+        ];
+
+        return (
+          <Row gutter={16} className="dashboard-cards-row admin-dashboard-cards admin-users-metrics">
+            {userCards.map((item, index) => (
+              <Col
+                span={8}
+                key={item.key}
+                className={
+                  index === 0
+                    ? "admin-dashboard-card-column-1"
+                    : index === 1
+                      ? "admin-dashboard-card-column-2"
+                      : "admin-users-metric-column-3"
+                }
+              >
+                <Card
+                  className="admin-dashboard-metric-card"
+                  style={{
+                    borderColor: item.accentBorder,
+                    borderLeftColor: item.accentColor,
+                  }}
+                >
+                  <div className="admin-dashboard-metric-inner">
+                    <div className="admin-dashboard-metric-info">
+                      <span className="admin-dashboard-metric-label">{item.label}</span>
+                      <span className="admin-dashboard-metric-number">
+                        {item.value.toLocaleString()}
+                      </span>
+                    </div>
+                    <div
+                      className="admin-dashboard-metric-icon-circle"
+                      style={{
+                        backgroundColor: item.iconBg,
+                        color: "#ffffff",
+                      }}
+                    >
+                      {item.icon}
+                    </div>
+                  </div>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+        );
+      })()}
       {error && <Alert message={error} type="error" showIcon />}
       <Table loading={loading} dataSource={users} rowKey="id" columns={[
         { title: "Username", dataIndex: "username" },

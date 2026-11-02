@@ -77,14 +77,18 @@ class CertificateServiceTest {
         assertEquals("certificate-Verified-Training.pdf", certificate.filename());
         PdfReader reader = new PdfReader(certificate.content());
         String pdfText = new PdfTextExtractor(reader).getTextFromPage(1);
+        assertEquals(1, reader.getNumberOfPages());
         assertTrue(reader.getPageSizeWithRotation(1).getWidth() > reader.getPageSizeWithRotation(1).getHeight());
         assertTrue(reader.getPageN(1).getAsDict(PdfName.RESOURCES).getAsDict(PdfName.XOBJECT).size() > 0);
-        assertTrue(pdfText.contains("CERTIFICATE OF COMPLETION"));
-        assertTrue(pdfText.contains("CERTIFICATE OF ACHIEVEMENT"));
-        assertTrue(pdfText.contains("Date awarded"));
+        assertTrue(pdfText.contains("CERTIFICATE"));
+        assertTrue(pdfText.contains("OF AWARD"));
+        assertTrue(pdfText.contains("PROUDLY PRESENTED TO"));
         assertTrue(pdfText.contains("Alex Representative"));
         assertTrue(pdfText.contains("Verified Training"));
         assertTrue(pdfText.contains("October 13, 2026"));
+        assertTrue(pdfText.contains("2026 - 27"));
+        assertTrue(pdfText.contains("AWARD"));
+        assertTrue(pdfText.contains("SIGN"));
         verify(enrollmentRepository).findByRepresentativeIdAndTrainingId(representativeId, trainingId);
     }
 

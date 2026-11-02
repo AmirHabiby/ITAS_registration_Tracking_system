@@ -27,6 +27,7 @@ import { DelegatorAgentsPage } from "../pages/delegator/DelegatorAgentsPage";
 import { InstituteDashboardPage } from "../pages/institute/InstituteDashboardPage";
 import { InstituteTrainingsPage } from "../pages/institute/InstituteTrainingsPage";
 import { InstituteCreateTrainingPage } from "../pages/institute/InstituteCreateTrainingPage";
+import { InstituteCreateSessionPage } from "../pages/institute/InstituteCreateSessionPage";
 import { InstituteEnrollmentsPage } from "../pages/institute/InstituteEnrollmentsPage";
 import { InstituteAssessmentsPage } from "../pages/institute/InstituteAssessmentsPage";
 import { PublicTrainingsPage } from "../pages/public/PublicTrainingsPage";
@@ -306,6 +307,18 @@ export function AppRoutes() {
             <RoleGate roles={["TRAINING_INSTITUTE", "SYSTEM_ADMIN"]}>
               <RoleLayout>
                 <InstituteCreateTrainingPage />
+              </RoleLayout>
+            </RoleGate>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/institute/create-session"
+        element={
+          <ProtectedRoute>
+            <RoleGate roles={["TRAINING_INSTITUTE", "SYSTEM_ADMIN"]}>
+              <RoleLayout>
+                <InstituteCreateSessionPage />
               </RoleLayout>
             </RoleGate>
           </ProtectedRoute>

@@ -290,6 +290,8 @@ export const portalService = {
     });
   },
   listAdminFirms: () => apiClient.get<Firm[]>('/api/admin/firms'),
+  exportAdminSummary: () =>
+    apiClient.get<Blob>('/api/dashboard/admin/export-summary', { responseType: 'blob' }),
   listInstitutes: () => apiClient.get<Institute[]>('/api/institutes'),
   createAdminTraining: (body: {
     instituteId: string;

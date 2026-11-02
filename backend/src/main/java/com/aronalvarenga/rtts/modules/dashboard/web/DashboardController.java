@@ -4,10 +4,14 @@ import com.aronalvarenga.rtts.identity.domain.UserAccountRepository;
 import com.aronalvarenga.rtts.modules.dashboard.application.DashboardService;
 import com.aronalvarenga.rtts.modules.dashboard.application.SystemAnnouncementService;
 import com.aronalvarenga.rtts.modules.dashboard.domain.SystemAnnouncement;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -71,6 +75,17 @@ public class DashboardController {
     @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     public AdminDashboardResponseDto adminDashboard() {
         return dashboardService.adminDashboard();
+    }
+
+    @GetMapping(value = "/admin/export-summary", produces = "text/csv")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<byte[]> exportAdminSummaryCsv() {
+        byte[] csv = dashboardService.exportAdminSummaryCsv();
+        String filename = "itas-admin-summary-" + LocalDate.now() + ".csv";
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+            .contentType(MediaType.parseMediaType("text/csv"))
+            .body(csv);
     }
 
     @GetMapping("/delegator")

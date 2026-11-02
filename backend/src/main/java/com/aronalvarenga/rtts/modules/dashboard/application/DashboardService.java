@@ -22,6 +22,8 @@ import com.aronalvarenga.rtts.modules.requests.domain.TrainingRequestRepository;
 import com.aronalvarenga.rtts.modules.requests.domain.TrainingRequestStatus;
 import com.aronalvarenga.rtts.modules.trainings.domain.TrainingRepository;
 import org.springframework.http.HttpStatus;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -134,5 +136,48 @@ public class DashboardService {
             .count();
         return new FirmDashboardResponseDto(total, trained, inTraining, assigned, trained - assigned,
             firmDelegationRepository.findFirstByFirmIdAndRevokedAtIsNullOrderByDelegatedAtDesc(firmId).isPresent());
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportAdminSummaryCsv() {
+        StringBuilder csv = new StringBuilder();
+        csv.append("ITAS REGISTRATION & TRAINING TRACKING SYSTEM - SYSTEM SUMMARY REPORT\n");
+        csv.append("Generated At,").append(LocalDateTime.now()).append("\n\n");
+
+        csv.append("--- EXECUTIVE SUMMARY METRICS ---\n");
+        csv.append("Metric,Count\n");
+        csv.append("Total Representatives,").append(representativeRepository.count()).append("\n");
+        csv.append("Total Delegators,").append(userAccountRepository.countByRole(com.aronalvarenga.rtts.identity.domain.UserRole.DELEGATOR)).append("\n");
+        csv.append("Total Training Institutes,").append(userAccountRepository.countByRole(com.aronalvarenga.rtts.identity.domain.UserRole.TRAINING_INSTITUTE)).append("\n");
+        csv.append("Total Trainings,").append(trainingRepository.count()).append("\n");
+        csv.append("Total Trained Representatives,").append(representativeRepository.countByStatus(RepresentativeStatus.TRAINED)).append("\n");
+        csv.append("Total Active Agents,").append(agentDelegationRepository.countByStatus(AgentDelegationStatus.ACTIVE)).append("\n");
+        csv.append("Pending Training Requests,").append(trainingRequestRepository.countByStatus(TrainingRequestStatus.PENDING)).append("\n");
+        csv.append("Approved Training Requests,").append(trainingRequestRepository.countByStatus(TrainingRequestStatus.APPROVED)).append("\n");
+        csv.append("Rejected Training Requests,").append(trainingRequestRepository.countByStatus(TrainingRequestStatus.REJECTED)).append("\n\n");
+
+        csv.append("--- REGISTERED FIRMS ---\n");
+        csv.append("ID,Name,Email,Active\n");
+        for (var firm : firmRepository.findAll()) {
+            csv.append("\"").append(firm.getId()).append("\",");
+            csv.append("\"").append(firm.getName() != null ? firm.getName().replace("\"", "\"\"") : "").append("\",");
+            csv.append("\"").append(firm.getEmail() != null ? firm.getEmail().replace("\"", "\"\"") : "").append("\",");
+            csv.append(firm.isActive()).append("\n");
+        }
+        csv.append("\n");
+
+        csv.append("--- TRAININGS OVERVIEW ---\n");
+        csv.append("ID,Title,Start Date,End Date,Capacity,Access Type,Status\n");
+        for (var tr : trainingRepository.findAll()) {
+            csv.append("\"").append(tr.getId()).append("\",");
+            csv.append("\"").append(tr.getTitle() != null ? tr.getTitle().replace("\"", "\"\"") : "").append("\",");
+            csv.append(tr.getStartDate()).append(",");
+            csv.append(tr.getEndDate()).append(",");
+            csv.append(tr.getCapacity()).append(",");
+            csv.append(tr.getAccessType()).append(",");
+            csv.append(tr.getStatus()).append("\n");
+        }
+
+        return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 }

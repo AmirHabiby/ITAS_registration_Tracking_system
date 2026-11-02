@@ -97,11 +97,12 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOrigins(
-            List.of(
-                "http://localhost:5173",
-                "http://127.0.0.1:5173"
-            )
-        );
+    List.of(
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://172.20.61.170:5173"
+    )
+);
 
         configuration.setAllowedMethods(
             List.of(

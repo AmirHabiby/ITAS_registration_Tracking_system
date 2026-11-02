@@ -1,20 +1,46 @@
-import { Avatar, Badge, Button, Dropdown, Form, Image, Input, Layout, Menu, Modal, Popover, Space, Typography, Upload, message } from "antd";
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  Divider,
+  Dropdown,
+  Form,
+  Image,
+  Input,
+  Layout,
+  Menu,
+  Modal,
+  Popover,
+  Space,
+  Tag,
+  Typography,
+  Upload,
+  message,
+} from "antd";
 import {
   BankOutlined,
   BellOutlined,
   DashboardOutlined,
+  DownloadOutlined,
   FileDoneOutlined,
   FileSearchOutlined,
   FileTextOutlined,
+  InfoCircleOutlined,
+  LockOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  NotificationOutlined,
+  PlusCircleOutlined,
+  SafetyCertificateOutlined,
   ShopOutlined,
   SolutionOutlined,
   TeamOutlined,
   TrophyOutlined,
   UserOutlined,
   UserSwitchOutlined,
+  VideoCameraOutlined,
 } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -138,6 +164,12 @@ const menus: Record<
       icon: <FileDoneOutlined />,
     },
     {
+      key: "/institute/create-session",
+      label: "Create a session",
+      path: "/institute/create-session",
+      icon: <VideoCameraOutlined />,
+    },
+    {
       key: "/institute/enrollments",
       label: "Enrollments",
       path: "/institute/enrollments",
@@ -171,12 +203,25 @@ export function RoleLayout({ children }: { children: React.ReactNode }) {
   });
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [notificationLoading, setNotificationLoading] = useState(true);
+
+  // Profile and Popup States
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileImage, setProfileImage] = useState<File>();
   const [profileImagePreview, setProfileImagePreview] = useState<string | null>(null);
   const [profileForm] = Form.useForm<{ fullName: string }>();
+
+  // Professional Modals in Profile Popup
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [systemInfoModalOpen, setSystemInfoModalOpen] = useState(false);
+
+  // Quick Action States in Navbar
+  const [broadcastModalOpen, setBroadcastModalOpen] = useState(false);
+  const [broadcastDraft, setBroadcastDraft] = useState("");
+  const [broadcastSaving, setBroadcastSaving] = useState(false);
+  const [exportingReport, setExportingReport] = useState(false);
 
   useEffect(() => {
     if (!profileImagePreview?.startsWith("blob:")) return;
@@ -296,6 +341,47 @@ export function RoleLayout({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function handleNavbarExportSummary() {
+    setExportingReport(true);
+    try {
+      const response = await portalService.exportAdminSummary();
+      const blob = new Blob([response.data], { type: "text/csv;charset=utf-8;" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute(
+        "download",
+        `itas-system-summary-${new Date().toISOString().slice(0, 10)}.csv`
+      );
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      message.success("System summary report downloaded.");
+    } catch {
+      message.error("Unable to export system summary report.");
+    } finally {
+      setExportingReport(false);
+    }
+  }
+
+  async function submitNavbarBroadcast() {
+    const text = broadcastDraft.trim();
+    if (!text) return;
+    setBroadcastSaving(true);
+    try {
+      await portalService.createSystemAnnouncement(text);
+      setBroadcastDraft("");
+      setBroadcastModalOpen(false);
+      message.success("Notification broadcasted successfully.");
+      window.dispatchEvent(new CustomEvent("rtts:announcement-created"));
+    } catch {
+      message.error("Unable to broadcast notification. Please try again.");
+    } finally {
+      setBroadcastSaving(false);
+    }
+  }
+
   const notificationContent = notificationError
     ? <Typography.Text type="danger">{notificationError}</Typography.Text>
     : notificationLoading
@@ -313,159 +399,380 @@ export function RoleLayout({ children }: { children: React.ReactNode }) {
           </Space>
         );
 
-  return (
-      <Layout className="role-layout-root">
-        <Sider
-          width={260}
-          breakpoint="lg"
-          collapsible
-          collapsedWidth={0}
-          collapsed={collapsed}
-          onCollapse={setCollapsed}
-          trigger={null}
-          className="sidebar-layout"
-          theme="light"
-          style={{ paddingTop: 16, background: "#fff" }}
-        >
-          <div
-            style={{
-              color: "#0e79bf",
-              padding: "0 20px 20px",
-              fontWeight: 700,
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <img src={logo} alt="Ministry of Revenues" style={{ height: 56, width: "auto" }} />
-            <div style={{ fontSize: 15, opacity: 0.7, fontWeight: 700, color: "#0e79bf" }}>
-              {user?.displayName}
+  const profileMenuContent = (
+    <div
+      className="admin-profile-dropdown-card"
+      style={{
+        width: 280,
+        background: "rgba(255, 255, 255, 0.8)",
+        backdropFilter: "blur(16px)",
+        WebkitBackdropFilter: "blur(16px)",
+        border: "1px solid rgba(255, 255, 255, 0.6)",
+        borderRadius: 8,
+        overflow: "hidden",
+        boxShadow: "0 8px 32px 0 rgba(0, 0, 0, 0.12)",
+      }}
+    >
+      <div style={{ padding: "16px 16px 12px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <Avatar
+            size={48}
+            src={user?.profileImageUrl ?? undefined}
+            icon={<UserOutlined />}
+            style={{ backgroundColor: "#0e79bf", flexShrink: 0 }}
+          />
+          <div style={{ overflow: "hidden", display: "flex", flexDirection: "column" }}>
+            <Typography.Text
+              strong
+              style={{
+                fontSize: 14,
+                display: "block",
+                textOverflow: "ellipsis",
+                overflow: "hidden",
+                whiteSpace: "nowrap",
+                marginBottom: 0,
+                lineHeight: 1.3,
+              }}
+            >
+              {user?.displayName || "User"}
+            </Typography.Text>
+            <div
+              className="admin-profile-role-tag"
+              style={{
+                marginTop: 6,
+                fontWeight: 600,
+                fontSize: 12,
+                color: "#0e79bf",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 3,
+                lineHeight: 1.2,
+              }}
+            >
+              <SafetyCertificateOutlined style={{ color: "#0e79bf", fontSize: 12, margin: 0, padding: 0 }} />
+              <span>{user?.role?.replaceAll("_", " ")}</span>
             </div>
           </div>
-          <Menu
-            theme="light"
-            mode="inline"
-            selectedKeys={[location.pathname.startsWith("/representative/assessment-attempts/")
-              ? "/representative/assessments"
-              : location.pathname]}
-            items={items.map((item) => ({
-              key: item.key,
-              icon: item.icon,
-              label: <Link to={item.path} style={{ color: "inherit" }}>{item.label}</Link>,
-            }))}
-          />
-          <Button
-            className="role-layout-signout sign-out-button"
-            icon={<LogoutOutlined />}
-            onClick={signOut}
-          >
-            Sign out
-          </Button>
-        </Sider>
-        {!collapsed && (
-          <button
-            type="button"
-            className="role-layout-overlay"
-            aria-label="Close navigation menu"
-            onClick={() => setCollapsed(true)}
-          />
-        )}
-        <Layout className={`role-layout-main${collapsed ? " role-layout-main-collapsed" : ""}`}>
-          <Header className="role-layout-header">
-            <Space size="middle">
-              <Button
-                className="role-layout-menu-toggle"
-                type="text"
-                aria-label={collapsed ? "Open navigation menu" : "Collapse navigation menu"}
-                icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                onClick={() => setCollapsed((current) => !current)}
-              />
-              <Typography.Text strong>{user?.role?.replaceAll("_", " ")}</Typography.Text>
-            </Space>
-            <Space size="middle">
-              <Popover content={notificationContent} title="Notifications" trigger="click">
-                <Badge count={notificationSummary.count} overflowCount={99} size="small" color="#0e79bf">
-                  <Button
-                    type="text"
-                    className="role-layout-icon-button"
-                    aria-label={`Notifications: ${notificationSummary.count}`}
-                    icon={<BellOutlined />}
-                  />
-                </Badge>
-              </Popover>
-              {canUpdateProfile ? (
-                <Dropdown
-                  trigger={["click"]}
-                  menu={{
-                    items: [{ key: "update-profile", label: "Update profile", disabled: profileLoading }],
-                    onClick: () => void openProfileEditor(),
-                  }}
-                >
-                  <Button
-                    type="text"
-                    className="role-layout-avatar-button"
-                    aria-label="Open profile menu"
-                    title="Open profile menu"
-                  >
-                    <Avatar size={40} src={user?.profileImageUrl ?? undefined} icon={<UserOutlined />} />
-                  </Button>
-                </Dropdown>
-              ) : (
-                <Popover
-                  title={user?.displayName}
-                  content={<Typography.Text type="secondary">{user?.username}</Typography.Text>}
-                  trigger="click"
-                >
-                  <Button
-                    type="text"
-                    className="role-layout-avatar-button"
-                    aria-label="Open profile menu"
-                    title="Open profile menu"
-                  >
-                    <Avatar icon={<UserOutlined />} />
-                  </Button>
-                </Popover>
-              )}
-            </Space>
-          </Header>
+        </div>
+
+        <Divider style={{ margin: "10px 0 12px" }} />
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           {canUpdateProfile && (
-            <Modal
-              title="Update profile"
-              open={profileModalOpen}
-              onCancel={() => {
-                setProfileModalOpen(false);
-                setProfileImage(undefined);
-                setProfileImagePreview(null);
+            <Button
+              type="text"
+              block
+              className="admin-profile-menu-item"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-start",
+                gap: 10,
+                height: 38,
+                padding: "0 10px",
+                borderRadius: 6,
+                textAlign: "left",
+                color: "#334155",
+                fontWeight: 500,
               }}
-              footer={null}
-              destroyOnClose
+              onClick={() => {
+                setProfileDropdownOpen(false);
+                void openProfileEditor();
+              }}
             >
-              <Form
-                form={profileForm}
-                layout="vertical"
-                disabled={profileLoading}
-                onFinish={(values) => void saveProfile(values)}
-              >
-                <Form.Item
-                  name="fullName"
-                  label="Name"
-                  rules={[
-                    { required: true, whitespace: true, message: "Enter your name." },
-                    { max: 160, message: "Name must be 160 characters or fewer." },
-                  ]}
+              <span style={{ display: "inline-flex", width: 18, justifyContent: "center", color: "#0e79bf", fontSize: 16 }}>
+                <UserOutlined />
+              </span>
+              <span>Update Profile</span>
+            </Button>
+          )}
+
+          <Button
+            type="text"
+            block
+            className="admin-profile-menu-item"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-start",
+              gap: 10,
+              height: 38,
+              padding: "0 10px",
+              borderRadius: 6,
+              textAlign: "left",
+              color: "#334155",
+              fontWeight: 500,
+            }}
+            onClick={() => {
+              setProfileDropdownOpen(false);
+              setSecurityModalOpen(true);
+            }}
+          >
+            <span style={{ display: "inline-flex", width: 18, justifyContent: "center", color: "#722ed1", fontSize: 16 }}>
+              <LockOutlined />
+            </span>
+            <span>Account & Security</span>
+          </Button>
+
+          {user?.role === "SYSTEM_ADMIN" && (
+            <Button
+              type="text"
+              block
+              className="admin-profile-menu-item"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-start",
+                gap: 10,
+                height: 38,
+                padding: "0 10px",
+                borderRadius: 6,
+                textAlign: "left",
+                color: "#334155",
+                fontWeight: 500,
+              }}
+              onClick={() => {
+                setProfileDropdownOpen(false);
+                setSystemInfoModalOpen(true);
+              }}
+            >
+              <span style={{ display: "inline-flex", width: 18, justifyContent: "center", color: "#13c2c2", fontSize: 16 }}>
+                <InfoCircleOutlined />
+              </span>
+              <span>System Info & Status</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <Button
+        block
+        className="admin-profile-popup-signout"
+        style={{
+          width: "100%",
+          height: 42,
+          borderRadius: 0,
+          backgroundColor: "#0e79bf",
+          borderColor: "#0e79bf",
+          color: "#ffffff",
+          fontSize: 14,
+          fontWeight: 600,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          border: "none",
+          cursor: "pointer",
+        }}
+        icon={<LogoutOutlined />}
+        onClick={() => {
+          setProfileDropdownOpen(false);
+          signOut();
+        }}
+      >
+        Sign out
+      </Button>
+    </div>
+  );
+
+  return (
+    <Layout className="role-layout-root">
+      <Sider
+        width={260}
+        breakpoint="lg"
+        collapsible
+        collapsedWidth={0}
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        trigger={null}
+        className="sidebar-layout"
+        theme="light"
+        style={{ paddingTop: 16, background: "#fff" }}
+      >
+        <div
+          style={{
+            color: "#0e79bf",
+            padding: "0 20px 20px",
+            fontWeight: 700,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
+          <img src={logo} alt="Ministry of Revenues" style={{ height: 56, width: "auto" }} />
+          <div style={{ fontSize: 15, opacity: 0.7, fontWeight: 700, color: "#0e79bf" }}>
+            {user?.displayName}
+          </div>
+        </div>
+        <Menu
+          theme="light"
+          mode="inline"
+          selectedKeys={[
+            location.pathname.startsWith("/representative/assessment-attempts/")
+              ? "/representative/assessments"
+              : location.pathname,
+          ]}
+          items={items.map((item) => ({
+            key: item.key,
+            icon: item.icon,
+            label: <Link to={item.path} style={{ color: "inherit" }}>{item.label}</Link>,
+          }))}
+        />
+        <Button
+          className="role-layout-signout sign-out-button"
+          icon={<LogoutOutlined />}
+          onClick={signOut}
+        >
+          Sign out
+        </Button>
+      </Sider>
+      {!collapsed && (
+        <button
+          type="button"
+          className="role-layout-overlay"
+          aria-label="Close navigation menu"
+          onClick={() => setCollapsed(true)}
+        />
+      )}
+      <Layout className={`role-layout-main${collapsed ? " role-layout-main-collapsed" : ""}`}>
+        <Header className="role-layout-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Button
+              className="role-layout-menu-toggle"
+              type="text"
+              aria-label={collapsed ? "Open navigation menu" : "Collapse navigation menu"}
+              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setCollapsed((current) => !current)}
+            />
+
+            {user?.role !== "SYSTEM_ADMIN" && (
+              <Typography.Text strong>{user?.role?.replaceAll("_", " ")}</Typography.Text>
+            )}
+
+            {user?.role === "SYSTEM_ADMIN" && (
+              <div className="admin-navbar-quick-actions">
+                <Button
+                  type="text"
+                  className="admin-quick-action-btn"
+                  icon={<PlusCircleOutlined />}
+                  onClick={() => void navigate("/admin/create-training")}
                 >
-                  <Input />
-                </Form.Item>
-                <Form.Item label="Profile picture">
-                  <Space direction="vertical" size="middle">
-                    <Image
-                      src={profileImagePreview ?? user?.profileImageUrl ?? undefined}
-                      alt="Profile picture preview"
-                      width={100}
-                      height={100}
-                      preview={false}
-                      style={{ borderRadius: "50%", objectFit: "cover" }}
-                    />
+                  New Training
+                </Button>
+                <Button
+                  type="text"
+                  className="admin-quick-action-btn"
+                  icon={<BankOutlined />}
+                  onClick={() => void navigate("/admin/firms")}
+                >
+                  Register Firm
+                </Button>
+                <Button
+                  type="text"
+                  className="admin-quick-action-btn"
+                  icon={<TeamOutlined />}
+                  onClick={() => void navigate("/admin/users")}
+                >
+                  Manage Users
+                </Button>
+                <Button
+                  type="text"
+                  className="admin-quick-action-btn"
+                  icon={<NotificationOutlined />}
+                  onClick={() => setBroadcastModalOpen(true)}
+                >
+                  Broadcast Notice
+                </Button>
+                <Button
+                  type="text"
+                  className="admin-quick-action-btn"
+                  icon={<DownloadOutlined />}
+                  loading={exportingReport}
+                  onClick={() => void handleNavbarExportSummary()}
+                >
+                  Export Report
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <Space size="middle" align="center">
+            <Popover content={notificationContent} title="Notifications" trigger="click">
+              <Badge count={notificationSummary.count} overflowCount={99} size="small" color="#0e79bf">
+                <Button
+                  type="text"
+                  className="role-layout-icon-button"
+                  aria-label={`Notifications: ${notificationSummary.count}`}
+                  icon={<BellOutlined />}
+                />
+              </Badge>
+            </Popover>
+
+            <Dropdown
+              dropdownRender={() => profileMenuContent}
+              trigger={["click"]}
+              open={profileDropdownOpen}
+              onOpenChange={setProfileDropdownOpen}
+              placement="bottomRight"
+              overlayClassName="admin-transparent-dropdown"
+              rootClassName="admin-transparent-dropdown"
+            >
+              <Button
+                type="text"
+                className="role-layout-avatar-button"
+                aria-label="Open profile menu"
+                title="Open profile menu"
+              >
+                <Avatar
+                  size={40}
+                  src={user?.profileImageUrl ?? undefined}
+                  icon={<UserOutlined />}
+                  style={{ cursor: "pointer", border: "2px solid #e6f4ff" }}
+                />
+              </Button>
+            </Dropdown>
+          </Space>
+        </Header>
+
+        {/* Update Profile Modal */}
+        {canUpdateProfile && (
+          <Modal
+            title="Update profile"
+            open={profileModalOpen}
+            onCancel={() => {
+              setProfileModalOpen(false);
+              setProfileImage(undefined);
+              setProfileImagePreview(null);
+            }}
+            footer={null}
+            destroyOnClose
+          >
+            <Form
+              form={profileForm}
+              layout="vertical"
+              disabled={profileLoading}
+              onFinish={(values) => void saveProfile(values)}
+            >
+              <Form.Item
+                name="fullName"
+                label="Name"
+                rules={[
+                  { required: true, whitespace: true, message: "Enter your name." },
+                  { max: 160, message: "Name must be 160 characters or fewer." },
+                ]}
+              >
+                <Input />
+              </Form.Item>
+              <Form.Item label="Profile picture">
+                <Space direction="vertical" size="middle">
+                  <Image
+                    src={profileImagePreview ?? user?.profileImageUrl ?? undefined}
+                    alt="Profile picture preview"
+                    width={100}
+                    height={100}
+                    preview={false}
+                    style={{ borderRadius: "50%", objectFit: "cover" }}
+                  />
                   <Upload
                     accept="image/jpeg,image/png,image/webp"
                     beforeUpload={(file) => {
@@ -490,19 +797,147 @@ export function RoleLayout({ children }: { children: React.ReactNode }) {
                   >
                     <Button>{profileImage ? "Choose another image" : "Select image"}</Button>
                   </Upload>
-                  </Space>
-                </Form.Item>
-                <Space>
-                  <Button onClick={() => setProfileModalOpen(false)}>Cancel</Button>
-                  <Button type="primary" htmlType="submit" loading={profileSaving}>
-                    Save profile
-                  </Button>
                 </Space>
-              </Form>
-            </Modal>
-          )}
-          <Content className="role-layout-content">{children}</Content>
-        </Layout>
+              </Form.Item>
+              <Space>
+                <Button onClick={() => setProfileModalOpen(false)}>Cancel</Button>
+                <Button type="primary" htmlType="submit" loading={profileSaving}>
+                  Save profile
+                </Button>
+              </Space>
+            </Form>
+          </Modal>
+        )}
+
+        {/* Account & Security Modal */}
+        <Modal
+          title={
+            <Space>
+              <LockOutlined style={{ color: "#722ed1" }} />
+              <span>Account & Security</span>
+            </Space>
+          }
+          open={securityModalOpen}
+          onCancel={() => setSecurityModalOpen(false)}
+          footer={[
+            <Button key="close" type="primary" onClick={() => setSecurityModalOpen(false)}>
+              Done
+            </Button>,
+          ]}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>Username</Typography.Text>
+              <Typography.Paragraph strong style={{ margin: 0 }}>{user?.username}</Typography.Paragraph>
+            </div>
+            <div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>Authentication Protocol</Typography.Text>
+              <Typography.Paragraph style={{ margin: 0 }}>OAuth2 Resource Server / JSON Web Token (JWT)</Typography.Paragraph>
+            </div>
+            <div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>Account Status</Typography.Text>
+              <div>
+                <Badge status="success" text="Active & Verified" />
+              </div>
+            </div>
+            <div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>Assigned Role</Typography.Text>
+              <div>
+                <Tag color="geekblue">{user?.role?.replaceAll("_", " ")}</Tag>
+              </div>
+            </div>
+            <Alert
+              type="info"
+              showIcon
+              message="Security Notice"
+              description="System Administrator privileges allow management of critical organizations and users. Please sign out when leaving this workstation."
+            />
+          </div>
+        </Modal>
+
+        {/* System Info & Status Modal */}
+        <Modal
+          title={
+            <Space>
+              <InfoCircleOutlined style={{ color: "#13c2c2" }} />
+              <span>System Information & Status</span>
+            </Space>
+          }
+          open={systemInfoModalOpen}
+          onCancel={() => setSystemInfoModalOpen(false)}
+          footer={[
+            <Button key="close" type="primary" onClick={() => setSystemInfoModalOpen(false)}>
+              Done
+            </Button>,
+          ]}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #f0f0f0", paddingBottom: 8 }}>
+              <Typography.Text type="secondary">Application</Typography.Text>
+              <Typography.Text strong>ITAS Registration & Training Tracking</Typography.Text>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #f0f0f0", paddingBottom: 8 }}>
+              <Typography.Text type="secondary">Version</Typography.Text>
+              <Tag color="blue">v0.1.0-SNAPSHOT</Tag>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #f0f0f0", paddingBottom: 8 }}>
+              <Typography.Text type="secondary">Architecture</Typography.Text>
+              <Typography.Text>Modular Monolith (Spring Boot 4 / React 19)</Typography.Text>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #f0f0f0", paddingBottom: 8 }}>
+              <Typography.Text type="secondary">Database Engine</Typography.Text>
+              <Typography.Text>PostgreSQL 18 (Flyway V1–V19)</Typography.Text>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <Typography.Text type="secondary">System Status</Typography.Text>
+              <Badge status="processing" text="Operational" />
+            </div>
+          </div>
+        </Modal>
+
+        {/* Broadcast System Notification Modal */}
+        <Modal
+          title={
+            <Space>
+              <NotificationOutlined style={{ color: "#1677ff" }} />
+              <span>Broadcast System Notification</span>
+            </Space>
+          }
+          open={broadcastModalOpen}
+          onCancel={() => {
+            setBroadcastModalOpen(false);
+            setBroadcastDraft("");
+          }}
+          footer={[
+            <Button key="cancel" onClick={() => setBroadcastModalOpen(false)}>
+              Cancel
+            </Button>,
+            <Button
+              key="submit"
+              type="primary"
+              loading={broadcastSaving}
+              disabled={!broadcastDraft.trim()}
+              onClick={() => void submitNavbarBroadcast()}
+            >
+              Broadcast Notification
+            </Button>,
+          ]}
+        >
+          <p style={{ color: "#666", marginBottom: 12 }}>
+            This notification will be immediately broadcast to all user dashboards across the platform.
+          </p>
+          <Input.TextArea
+            value={broadcastDraft}
+            onChange={(e) => setBroadcastDraft(e.target.value)}
+            placeholder="Write a notification to display on every role's main dashboard..."
+            rows={4}
+            maxLength={2000}
+            showCount
+          />
+        </Modal>
+
+        <Content className="role-layout-content">{children}</Content>
       </Layout>
+    </Layout>
   );
 }

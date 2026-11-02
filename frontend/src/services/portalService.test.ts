@@ -104,6 +104,16 @@ describe("portalService", () => {
     });
   });
 
+  it("exports the admin system summary as a CSV blob", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: new Blob() } as never);
+
+    await portalService.exportAdminSummary();
+
+    expect(apiClient.get).toHaveBeenCalledWith("/api/dashboard/admin/export-summary", {
+      responseType: "blob",
+    });
+  });
+
   it("deletes an institute training", async () => {
     vi.mocked(apiClient.delete).mockResolvedValue({ data: undefined } as never);
 
