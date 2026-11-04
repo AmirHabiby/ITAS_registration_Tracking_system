@@ -28,7 +28,7 @@ export function DelegatorAssessmentOutcomes() {
           { title: "Assessment", dataIndex: "assessmentTitle", key: "assessment" },
           { title: "Attempt", dataIndex: "attemptNumber", key: "attempt" },
           { title: "Score", key: "score", render: (_: unknown, outcome: DelegatorAssessmentOutcome) => `${outcome.awardedMarks}/${outcome.maximumMarks} (${outcome.percentage}%)` },
-          { title: "Outcome", key: "outcome", render: (_: unknown, outcome: DelegatorAssessmentOutcome) => <Tag color={outcome.passed ? "green" : "red"}>{outcome.passed ? "Passed" : "Not passed"}</Tag> },
+          { title: "Outcome", key: "outcome", render: (_: unknown, outcome: DelegatorAssessmentOutcome) => <Tag color={outcome.passed ? "blue" : "red"}>{outcome.passed ? "Passed" : "Not passed"}</Tag> },
           { title: "Released", dataIndex: "releasedAt", key: "released", render: (value: string) => new Date(value).toLocaleString() },
         ]}
         pagination={{ pageSize: 8 }}

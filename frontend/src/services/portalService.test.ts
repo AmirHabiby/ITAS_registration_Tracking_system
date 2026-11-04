@@ -50,6 +50,14 @@ describe("portalService", () => {
     );
   });
 
+  it("loads representative online sessions", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: [] } as never);
+
+    await portalService.listRepresentativeSessions();
+
+    expect(apiClient.get).toHaveBeenCalledWith("/api/representatives/me/sessions");
+  });
+
   it("loads public trainee course progress with the public trainee id", async () => {
     vi.stubGlobal("localStorage", {
       getItem: vi.fn().mockReturnValue("public-trainee-id"),
@@ -120,5 +128,66 @@ describe("portalService", () => {
     await portalService.deleteInstituteTraining("training-id");
 
     expect(apiClient.delete).toHaveBeenCalledWith("/api/institutes/me/trainings/training-id");
+  });
+
+  it("lists institute sessions", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: [] } as never);
+
+    await portalService.listInstituteSessions();
+
+    expect(apiClient.get).toHaveBeenCalledWith("/api/institutes/me/sessions");
+  });
+
+  it("creates an institute session", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+
+    const payload = {
+      trainingId: "training-1",
+      title: "Fraction Review",
+      sessionDate: "2026-11-02",
+      startTime: "17:00:00",
+      endTime: "18:00:00",
+      timeZone: "Africa/Addis_Ababa",
+      meetingUrl: "https://meet.google.com/abc",
+    };
+
+    await portalService.createInstituteSession(payload);
+
+    expect(apiClient.post).toHaveBeenCalledWith("/api/institutes/me/sessions", payload);
+  });
+
+  it("completes and reactivates institute sessions", async () => {
+    vi.mocked(apiClient.patch).mockResolvedValue({ data: {} } as never);
+
+    await portalService.completeInstituteSession("session-1");
+    expect(apiClient.patch).toHaveBeenCalledWith("/api/institutes/me/sessions/session-1/complete");
+
+    await portalService.reactivateInstituteSession("session-1");
+    expect(apiClient.patch).toHaveBeenCalledWith("/api/institutes/me/sessions/session-1/reactivate");
+  });
+
+  it("updates milestone and attaches material", async () => {
+    vi.mocked(apiClient.patch).mockResolvedValue({ data: {} } as never);
+    vi.mocked(apiClient.post).mockResolvedValue({ data: {} } as never);
+
+    await portalService.updateInstituteSessionMilestone("session-1", { milestone: "instructorReady", value: true });
+    expect(apiClient.patch).toHaveBeenCalledWith("/api/institutes/me/sessions/session-1/milestones", {
+      milestone: "instructorReady",
+      value: true,
+    });
+
+    await portalService.attachInstituteSessionMaterial("session-1", { name: "Handout.pdf", url: "https://example.com/h.pdf" });
+    expect(apiClient.post).toHaveBeenCalledWith("/api/institutes/me/sessions/session-1/materials", {
+      name: "Handout.pdf",
+      url: "https://example.com/h.pdf",
+    });
+  });
+
+  it("deletes an institute session", async () => {
+    vi.mocked(apiClient.delete).mockResolvedValue({ data: undefined } as never);
+
+    await portalService.deleteInstituteSession("session-1");
+
+    expect(apiClient.delete).toHaveBeenCalledWith("/api/institutes/me/sessions/session-1");
   });
 });

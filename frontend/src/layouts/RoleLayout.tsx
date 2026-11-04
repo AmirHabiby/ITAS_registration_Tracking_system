@@ -58,6 +58,328 @@ type NotificationSummary = {
   path: string;
 };
 
+
+
+type MenuSectionItem = {
+  key: string;
+  label: string;
+  path: string;
+  icon: React.ReactNode;
+  showBadge?: boolean;
+  tag?: string;
+};
+
+type RoleMenuSection = {
+  title: string;
+  items: MenuSectionItem[];
+};
+
+type RoleConfig = {
+  portalTitle: string;
+  subtitle: string;
+  roleBadge: string;
+  roleIcon: React.ReactNode;
+  versionTag: string;
+};
+
+function getRoleConfig(role: string = ""): RoleConfig {
+  switch (role) {
+    case "SYSTEM_ADMIN":
+      return {
+        portalTitle: "ITAS PORTAL",
+        subtitle: "Admin Console",
+        roleBadge: "SYSTEM ADMIN",
+        roleIcon: <SafetyCertificateOutlined style={{ fontSize: 11 }} />,
+        versionTag: "PROD",
+      };
+    case "REPRESENTATIVE":
+      return {
+        portalTitle: "ITAS ACADEMY",
+        subtitle: "Trainee Portal",
+        roleBadge: "REPRESENTATIVE",
+        roleIcon: <TeamOutlined style={{ fontSize: 11 }} />,
+        versionTag: "LEARNER",
+      };
+    case "DELEGATOR":
+      return {
+        portalTitle: "ITAS DELEGATOR",
+        subtitle: "Management Console",
+        roleBadge: "DELEGATOR",
+        roleIcon: <SolutionOutlined style={{ fontSize: 11 }} />,
+        versionTag: "MANAGER",
+      };
+    case "TRAINING_INSTITUTE":
+      return {
+        portalTitle: "ITAS INSTITUTE",
+        subtitle: "Faculty Portal",
+        roleBadge: "INSTITUTE",
+        roleIcon: <BankOutlined style={{ fontSize: 11 }} />,
+        versionTag: "FACULTY",
+      };
+    case "FIRM_ADMIN":
+      return {
+        portalTitle: "ITAS FIRM",
+        subtitle: "Enterprise Portal",
+        roleBadge: "FIRM ADMIN",
+        roleIcon: <ShopOutlined style={{ fontSize: 11 }} />,
+        versionTag: "CORP",
+      };
+    default:
+      return {
+        portalTitle: "ITAS PORTAL",
+        subtitle: "Dashboard",
+        roleBadge: role || "USER",
+        roleIcon: <UserOutlined style={{ fontSize: 11 }} />,
+        versionTag: "LIVE",
+      };
+  }
+}
+
+const ROLE_MENU_SECTIONS: Record<string, RoleMenuSection[]> = {
+  SYSTEM_ADMIN: [
+    {
+      title: "Overview",
+      items: [
+        {
+          key: "/admin/dashboard",
+          label: "Dashboard",
+          path: "/admin/dashboard",
+          icon: <DashboardOutlined />,
+          showBadge: true,
+        },
+      ],
+    },
+    {
+      title: "Access and Users",
+      items: [
+        {
+          key: "/admin/users",
+          label: "Users",
+          path: "/admin/users",
+          icon: <UserOutlined />,
+        },
+        {
+          key: "/admin/representatives",
+          label: "Representatives",
+          path: "/admin/representatives",
+          icon: <TeamOutlined />,
+        },
+        {
+          key: "/admin/delegators",
+          label: "Delegators",
+          path: "/admin/delegators",
+          icon: <SolutionOutlined />,
+        },
+      ],
+    },
+    {
+      title: "Programs and Entities",
+      items: [
+        {
+          key: "/admin/create-training",
+          label: "Create Trainings",
+          path: "/admin/create-training",
+          icon: <PlusCircleOutlined />,
+          tag: "New",
+        },
+        {
+          key: "/admin/training-institutes",
+          label: "Training Institutes",
+          path: "/admin/training-institutes",
+          icon: <BankOutlined />,
+        },
+        {
+          key: "/admin/firms",
+          label: "Firms",
+          path: "/admin/firms",
+          icon: <ShopOutlined />,
+        },
+      ],
+    },
+  ],
+
+  REPRESENTATIVE: [
+    {
+      title: "Overview",
+      items: [
+        {
+          key: "/representative/dashboard",
+          label: "Dashboard",
+          path: "/representative/dashboard",
+          icon: <DashboardOutlined />,
+        },
+      ],
+    },
+    {
+      title: "Learning and Sessions",
+      items: [
+        {
+          key: "/representative/trainings",
+          label: "Trainings",
+          path: "/representative/trainings",
+          icon: <BankOutlined />,
+        },
+        {
+          key: "/representative/sessions",
+          label: "Online sessions",
+          path: "/representative/sessions",
+          icon: <VideoCameraOutlined />,
+          tag: "Live",
+        },
+        {
+          key: "/representative/assessments",
+          label: "Online Assessments",
+          path: "/representative/assessments",
+          icon: <FileSearchOutlined />,
+        },
+      ],
+    },
+    {
+      title: "Records and Progress",
+      items: [
+        {
+          key: "/representative/my-requests",
+          label: "My Requests",
+          path: "/representative/my-requests",
+          icon: <FileTextOutlined />,
+          showBadge: true,
+        },
+        {
+          key: "/representative/my-results",
+          label: "My Results",
+          path: "/representative/my-results",
+          icon: <TrophyOutlined />,
+        },
+      ],
+    },
+  ],
+
+  DELEGATOR: [
+    {
+      title: "Overview",
+      items: [
+        {
+          key: "/delegator/dashboard",
+          label: "Dashboard",
+          path: "/delegator/dashboard",
+          icon: <DashboardOutlined />,
+        },
+      ],
+    },
+    {
+      title: "Requests and Candidates",
+      items: [
+        {
+          key: "/delegator/training-requests",
+          label: "Training Requests",
+          path: "/delegator/training-requests",
+          icon: <FileTextOutlined />,
+          showBadge: true,
+        },
+        {
+          key: "/delegator/trained-representatives",
+          label: "Trained Representatives",
+          path: "/delegator/trained-representatives",
+          icon: <TeamOutlined />,
+        },
+      ],
+    },
+    {
+      title: "Staff and Delegation",
+      items: [
+        {
+          key: "/delegator/agents",
+          label: "Agents",
+          path: "/delegator/agents",
+          icon: <UserSwitchOutlined />,
+        },
+      ],
+    },
+  ],
+
+  TRAINING_INSTITUTE: [
+    {
+      title: "Overview",
+      items: [
+        {
+          key: "/institute/dashboard",
+          label: "Dashboard",
+          path: "/institute/dashboard",
+          icon: <DashboardOutlined />,
+        },
+      ],
+    },
+    {
+      title: "Courses and Sessions",
+      items: [
+        {
+          key: "/institute/trainings",
+          label: "Trainings",
+          path: "/institute/trainings",
+          icon: <BankOutlined />,
+        },
+        {
+          key: "/institute/create-trainings",
+          label: "Create Trainings",
+          path: "/institute/create-trainings",
+          icon: <PlusCircleOutlined />,
+          tag: "New",
+        },
+        {
+          key: "/institute/create-session",
+          label: "Create a session",
+          path: "/institute/create-session",
+          icon: <VideoCameraOutlined />,
+          tag: "Live",
+        },
+      ],
+    },
+    {
+      title: "Trainees and Grading",
+      items: [
+        {
+          key: "/institute/enrollments",
+          label: "Enrollments",
+          path: "/institute/enrollments",
+          icon: <SolutionOutlined />,
+        },
+        {
+          key: "/institute/assessments",
+          label: "Assessments",
+          path: "/institute/assessments",
+          icon: <FileDoneOutlined />,
+          showBadge: true,
+        },
+      ],
+    },
+  ],
+
+  FIRM_ADMIN: [
+    {
+      title: "Overview",
+      items: [
+        {
+          key: "/firm/dashboard",
+          label: "Dashboard",
+          path: "/firm/dashboard",
+          icon: <DashboardOutlined />,
+        },
+      ],
+    },
+    {
+      title: "Corporate Staff",
+      items: [
+        {
+          key: "/firm/staff",
+          label: "Staff Directory",
+          path: "/firm/staff",
+          icon: <TeamOutlined />,
+        },
+      ],
+    },
+  ],
+};
+
 const menus: Record<
   string,
   { key: string; label: string; path: string; icon: React.ReactNode }[]
@@ -104,6 +426,12 @@ const menus: Record<
       label: "My Requests",
       path: "/representative/my-requests",
       icon: <FileTextOutlined />,
+    },
+    {
+      key: "/representative/sessions",
+      label: "Online sessions",
+      path: "/representative/sessions",
+      icon: <VideoCameraOutlined />,
     },
     {
       key: "/representative/my-results",
@@ -193,6 +521,7 @@ export function RoleLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const items = useMemo(() => menus[user?.role ?? ""] ?? [], [user?.role]);
+  const isAdmin = user?.role === "SYSTEM_ADMIN";
   const canUpdateProfile = ["SYSTEM_ADMIN", "REPRESENTATIVE", "DELEGATOR", "TRAINING_INSTITUTE", "FIRM_ADMIN"]
     .includes(user?.role ?? "");
   const [collapsed, setCollapsed] = useState(false);
@@ -585,46 +914,162 @@ export function RoleLayout({ children }: { children: React.ReactNode }) {
         collapsed={collapsed}
         onCollapse={setCollapsed}
         trigger={null}
-        className="sidebar-layout"
+        className="sidebar-layout admin-sidebar-alive role-sidebar-alive"
         theme="light"
-        style={{ paddingTop: 16, background: "#fff" }}
       >
-        <div
-          style={{
-            color: "#0e79bf",
-            padding: "0 20px 20px",
-            fontWeight: 700,
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
-          <img src={logo} alt="Ministry of Revenues" style={{ height: 56, width: "auto" }} />
-          <div style={{ fontSize: 15, opacity: 0.7, fontWeight: 700, color: "#0e79bf" }}>
-            {user?.displayName}
-          </div>
-        </div>
-        <Menu
-          theme="light"
-          mode="inline"
-          selectedKeys={[
-            location.pathname.startsWith("/representative/assessment-attempts/")
-              ? "/representative/assessments"
-              : location.pathname,
-          ]}
-          items={items.map((item) => ({
-            key: item.key,
-            icon: item.icon,
-            label: <Link to={item.path} style={{ color: "inherit" }}>{item.label}</Link>,
-          }))}
-        />
-        <Button
-          className="role-layout-signout sign-out-button"
-          icon={<LogoutOutlined />}
-          onClick={signOut}
-        >
-          Sign out
-        </Button>
+        {(() => {
+          const roleConfig = getRoleConfig(user?.role);
+          const sections = ROLE_MENU_SECTIONS[user?.role ?? ""] || [];
+
+          if (sections.length === 0) {
+            return (
+              <>
+                <div
+                  style={{
+                    color: "#0e79bf",
+                    padding: "0 20px 20px",
+                    fontWeight: 700,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                  }}
+                >
+                  <img src={logo} alt="Ministry of Revenues" style={{ height: 56, width: "auto" }} />
+                  <div style={{ fontSize: 15, opacity: 0.7, fontWeight: 700, color: "#0e79bf" }}>
+                    {user?.displayName}
+                  </div>
+                </div>
+                <Menu
+                  theme="light"
+                  mode="inline"
+                  selectedKeys={[location.pathname]}
+                  items={items.map((item) => ({
+                    key: item.key,
+                    icon: item.icon,
+                    label: <Link to={item.path} style={{ color: "inherit" }}>{item.label}</Link>,
+                  }))}
+                />
+                <Button
+                  className="role-layout-signout sign-out-button"
+                  icon={<LogoutOutlined />}
+                  onClick={signOut}
+                >
+                  Sign out
+                </Button>
+              </>
+            );
+          }
+
+          return (
+            <>
+              {/* Alive Header */}
+              <div className="admin-alive-header">
+                <div className="admin-alive-brand-row">
+                  <div className="admin-alive-logo-box">
+                    <img src={logo} alt="Ministry of Revenues" className="admin-alive-logo-img" />
+                  </div>
+                  <div className="admin-alive-brand-text">
+                    <div className="admin-alive-brand-title">{roleConfig.portalTitle}</div>
+                    <div className="admin-alive-brand-subtitle">{roleConfig.subtitle}</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Alive Navigation Scroll Container */}
+              <div className="admin-alive-nav-container">
+                {sections.map((section) => (
+                  <div key={section.title} className="admin-alive-section">
+                    <div className="admin-alive-section-title">{section.title}</div>
+                    {section.items.map((item) => {
+                      const isExact = location.pathname === item.path;
+                      const isNestedAttempt =
+                        item.key === "/representative/assessments" &&
+                        location.pathname.startsWith("/representative/assessment-attempts/");
+                      const isNestedMaterial =
+                        item.key === "/representative/trainings" &&
+                        location.pathname.startsWith("/representative/trainings/");
+                      const isActive = isExact || isNestedAttempt || isNestedMaterial;
+                      const hasPending = Boolean(item.showBadge && notificationSummary.count > 0);
+
+                      return (
+                        <Link
+                          key={item.key}
+                          to={item.path}
+                          className={`admin-alive-nav-item${isActive ? " active" : ""}`}
+                          onClick={() => {
+                            if (window.innerWidth < 992) {
+                              setCollapsed(true);
+                            }
+                          }}
+                        >
+                          <div className="admin-alive-icon-box">{item.icon}</div>
+                          <span className="admin-alive-nav-label">{item.label}</span>
+                          {hasPending && (
+                            <span className="admin-alive-badge">
+                              <span className="admin-alive-badge-dot" />
+                              {notificationSummary.count} alert{notificationSummary.count > 1 ? "s" : ""}
+                            </span>
+                          )}
+                          {item.tag && <span className="admin-alive-tag-new">{item.tag}</span>}
+                          {isActive && <span className="admin-alive-indicator" />}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+
+              {/* Alive Profile & Control Capsule Footer */}
+              <div className="admin-alive-footer">
+                <div
+                  className="admin-alive-profile-card"
+                  onClick={openProfileEditor}
+                  style={{ cursor: "pointer" }}
+                  title="Click to view/edit profile"
+                >
+                  <div className="admin-alive-avatar-wrap">
+                    {user?.profileImageUrl ? (
+                      <img
+                        src={user.profileImageUrl}
+                        alt={user.displayName}
+                        className="admin-alive-avatar"
+                        style={{ objectFit: "cover" }}
+                      />
+                    ) : (
+                      <div className="admin-alive-avatar">
+                        {user?.displayName ? user.displayName.charAt(0).toUpperCase() : roleConfig.roleBadge.charAt(0)}
+                      </div>
+                    )}
+                    <span className="admin-alive-online-badge" />
+                  </div>
+                  <div className="admin-alive-user-info">
+                    <div className="admin-alive-user-name">
+                      {user?.displayName || roleConfig.roleBadge}
+                    </div>
+                    <div className="admin-alive-user-role">
+                      {roleConfig.roleIcon}
+                      {roleConfig.roleBadge}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="admin-alive-signout-btn"
+                  onClick={signOut}
+                >
+                  <LogoutOutlined style={{ fontSize: 14 }} />
+                  <span>Sign Out</span>
+                </button>
+
+                <div className="admin-alive-telemetry">
+                  <span>ITAS Core v2.4</span>
+                  <span>● Operational</span>
+                </div>
+              </div>
+            </>
+          );
+        })()}
       </Sider>
       {!collapsed && (
         <button

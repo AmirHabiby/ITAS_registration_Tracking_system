@@ -9,18 +9,23 @@ import com.aronalvarenga.rtts.modules.requests.application.TrainingRequestServic
 import com.aronalvarenga.rtts.modules.requests.domain.TrainingRequestRepository;
 import com.aronalvarenga.rtts.modules.requests.web.TrainingRequestMapper;
 import com.aronalvarenga.rtts.modules.requests.web.TrainingRequestResponseDto;
+import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSessionRepository;
+import com.aronalvarenga.rtts.modules.traininginstitute.web.InstituteSessionMapper;
+import com.aronalvarenga.rtts.modules.traininginstitute.web.InstituteSessionResponseDto;
 import com.aronalvarenga.rtts.modules.trainings.application.TrainingService;
 import com.aronalvarenga.rtts.modules.trainings.domain.TrainingMaterial;
 import com.aronalvarenga.rtts.modules.trainings.web.TrainingMapper;
 import com.aronalvarenga.rtts.modules.trainings.web.TrainingResponseDto;
 import jakarta.validation.Valid;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -40,6 +45,7 @@ public class RepresentativePortalController {
     private final RepresentativeRepository representativeRepository;
     private final TrainingRequestRepository trainingRequestRepository;
     private final com.aronalvarenga.rtts.modules.enrollments.domain.EnrollmentRepository enrollmentRepository;
+    private final InstituteSessionRepository instituteSessionRepository;
 
     public RepresentativePortalController(
         TrainingService trainingService,
@@ -49,7 +55,8 @@ public class RepresentativePortalController {
         UserAccountRepository userAccountRepository,
         RepresentativeRepository representativeRepository,
         TrainingRequestRepository trainingRequestRepository,
-        com.aronalvarenga.rtts.modules.enrollments.domain.EnrollmentRepository enrollmentRepository
+        com.aronalvarenga.rtts.modules.enrollments.domain.EnrollmentRepository enrollmentRepository,
+        InstituteSessionRepository instituteSessionRepository
     ) {
         this.trainingService = trainingService;
         this.representativeTrainingMaterialService = representativeTrainingMaterialService;
@@ -59,6 +66,7 @@ public class RepresentativePortalController {
         this.representativeRepository = representativeRepository;
         this.trainingRequestRepository = trainingRequestRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.instituteSessionRepository = instituteSessionRepository;
     }
 
     @GetMapping("/trainings")
@@ -142,6 +150,27 @@ public class RepresentativePortalController {
             .map(com.aronalvarenga.rtts.modules.representatives.domain.Representative::getId)
             .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Representative profile not found"));
         return enrollmentRepository.findByRepresentativeIdOrderByAssessedAtDesc(representativeId).stream().map(RepresentativeResultMapper::toDto).toList();
+    }
+
+    @GetMapping("/sessions")
+    public List<InstituteSessionResponseDto> sessions(@AuthenticationPrincipal Jwt jwt) {
+        UUID representativeId = getRepresentativeId(jwt);
+        Set<UUID> approvedTrainingIds = new HashSet<>();
+        trainingRequestRepository.findByRepresentativeIdOrderByRequestedAtDesc(representativeId).stream()
+            .filter(r -> r.getStatus() == com.aronalvarenga.rtts.modules.requests.domain.TrainingRequestStatus.APPROVED)
+            .map(com.aronalvarenga.rtts.modules.requests.domain.TrainingRequestEntity::getTrainingId)
+            .forEach(approvedTrainingIds::add);
+        enrollmentRepository.findByRepresentativeIdOrderByAssessedAtDesc(representativeId).stream()
+            .map(com.aronalvarenga.rtts.modules.enrollments.domain.Enrollment::getTrainingId)
+            .forEach(approvedTrainingIds::add);
+
+        if (approvedTrainingIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return instituteSessionRepository.findAllPublishedByTrainingIdIn(new java.util.ArrayList<>(approvedTrainingIds))
+            .stream()
+            .map(InstituteSessionMapper::toDto)
+            .toList();
     }
 
     @GetMapping("/dashboard")

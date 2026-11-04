@@ -172,10 +172,6 @@ export function InstituteDashboardPage() {
       {/* Executive Hero Banner */}
       <div className="institute-dashboard-hero">
         <div className="institute-hero-left">
-          <div className="institute-hero-badge">
-            <span className="institute-hero-status-dot" />
-            <span>Accredited Training Institute Portal</span>
-          </div>
           <Typography.Title level={2} className="institute-hero-title">
             Training Institute Operations Center
           </Typography.Title>
@@ -342,9 +338,6 @@ export function InstituteDashboardPage() {
                   <SafetyCertificateOutlined style={{ color: "#0e79bf" }} />
                   <span>Awarded Certificates this month</span>
                 </Space>
-                <Tag color="green" style={{ borderRadius: 10, fontSize: 11, fontWeight: 600 }}>
-                  +24.5% MoM
-                </Tag>
               </div>
             }
             className="admin-dashboard-chart-card admin-dashboard-active-card"
@@ -476,7 +469,7 @@ export function InstituteDashboardPage() {
               title: "Status",
               key: "status",
               render: (_, record) => (
-                <Tag color={record.active !== false ? "green" : "default"} style={{ borderRadius: 10, fontWeight: 600 }}>
+                <Tag color={record.active !== false ? "blue" : "default"} style={{ borderRadius: 10, fontWeight: 600 }}>
                   {record.status || "ACTIVE"}
                 </Tag>
               ),

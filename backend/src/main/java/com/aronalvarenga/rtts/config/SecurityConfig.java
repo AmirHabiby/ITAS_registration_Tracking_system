@@ -1,3 +1,4 @@
+
 package com.aronalvarenga.rtts.config;
 
 import com.aronalvarenga.rtts.identity.application.JwtProperties;
@@ -38,72 +39,99 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
+            JwtAuthenticationConverter jwtAuthenticationConverter
+    ) throws Exception {
 
         http
-            // JWT-authenticated API requests are stateless and do not use browser sessions.
+            // JWT-authenticated API requests are stateless.
             .csrf(csrf ->
-                csrf.ignoringRequestMatchers("/h2-console/**", "/api/**"))
+                csrf.ignoringRequestMatchers(
+                    "/h2-console/**",
+                    "/api/**"
+                )
+            )
 
-            // Use stateless sessions because authentication is handled with JWT
+            // Use stateless sessions because authentication
+            // is handled using JWT.
             .sessionManagement(session ->
-                session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                session.sessionCreationPolicy(
+                    SessionCreationPolicy.STATELESS
+                )
+            )
 
-            // Enable CORS configuration
+            // Enable CORS configuration.
             .cors(Customizer.withDefaults())
 
-            // Configure authorization rules
+            // Configure authorization rules.
             .authorizeHttpRequests(auth -> auth
 
-                // Allow unauthenticated access to H2 Console
+                // Allow unauthenticated access to H2 Console.
                 .requestMatchers("/h2-console/**").permitAll()
 
-                // Allow health/info endpoints
+                // Allow health and info endpoints.
                 .requestMatchers(
                     HttpMethod.GET,
                     "/actuator/health",
                     "/actuator/info"
                 ).permitAll()
 
-                // Authentication endpoints
+                // Authentication endpoints.
                 .requestMatchers(
                     HttpMethod.POST,
                     "/api/auth/login",
                     "/api/auth/logout"
                 ).permitAll()
 
-                .requestMatchers("/api/public/trainings/**").permitAll()
-                .requestMatchers("/api/staff/trainings/**").permitAll()
-                .requestMatchers("/api/test/email").permitAll()
+                .requestMatchers(
+                    "/api/public/trainings/**"
+                ).permitAll()
 
-                // Everything else requires authentication
-                .anyRequest().authenticated())
+                .requestMatchers(
+                    "/api/staff/trainings/**"
+                ).permitAll()
 
-            // H2 Console uses frames
+                .requestMatchers(
+                    "/api/test/email"
+                ).permitAll()
+
+                // Everything else requires authentication.
+                .anyRequest().authenticated()
+            )
+
+            // H2 Console uses frames.
             .headers(headers ->
-                headers.frameOptions(frame -> frame.disable()))
+                headers.frameOptions(frame -> frame.disable())
+            )
 
-            // Configure JWT authentication
+            // Configure JWT authentication.
             .oauth2ResourceServer(oauth2 ->
                 oauth2.jwt(jwt ->
-                    jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
+                    jwt.jwtAuthenticationConverter(
+                        jwtAuthenticationConverter
+                    )
+                )
+            );
 
         return http.build();
     }
 
+    // CORS CONFIGURATION
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
 
-        CorsConfiguration configuration = new CorsConfiguration();
+        CorsConfiguration configuration =
+            new CorsConfiguration();
 
+        // Allow local development and LAN frontend access.
         configuration.setAllowedOrigins(
-    List.of(
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://172.20.61.170:5173"
-    )
-);
+            List.of(
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+                "http://192.168.0.115:5173"
+            )
+        );
 
+        // Allowed HTTP methods.
         configuration.setAllowedMethods(
             List.of(
                 "GET",
@@ -115,14 +143,12 @@ public class SecurityConfig {
             )
         );
 
+        // Allow request headers, including Authorization.
         configuration.setAllowedHeaders(
-            List.of(
-                "Authorization",
-                "Content-Type",
-                "X-Public-Trainee-Id"
-            )
+            List.of("*")
         );
 
+        // Allow credentials.
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source =
@@ -136,6 +162,7 @@ public class SecurityConfig {
         return source;
     }
 
+    // JWT ENCODER
     @Bean
     JwtEncoder jwtEncoder(JwtProperties jwtProperties) {
 
@@ -148,6 +175,7 @@ public class SecurityConfig {
         );
     }
 
+    // JWT DECODER
     @Bean
     JwtDecoder jwtDecoder(JwtProperties jwtProperties) {
 
@@ -164,6 +192,7 @@ public class SecurityConfig {
             .build();
     }
 
+    // JWT AUTHENTICATION CONVERTER
     @Bean
     JwtAuthenticationConverter jwtAuthenticationConverter() {
 

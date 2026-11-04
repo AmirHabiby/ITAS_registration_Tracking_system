@@ -232,10 +232,6 @@ export function AdminDashboardPage() {
       {/* Executive Hero Banner */}
       <div className="admin-dashboard-hero">
         <div className="admin-hero-left" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <div className="admin-hero-badge" style={{ marginBottom: 2, width: "fit-content" }}>
-            <span className="admin-hero-status-dot" />
-            <span>System Administrator Command Center</span>
-          </div>
           <Typography.Title level={3} className="admin-hero-title" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
             System Administration & Operational Command
           </Typography.Title>
@@ -379,9 +375,6 @@ export function AdminDashboardPage() {
             title={
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span>Active users this month</span>
-                <Tag color="green" style={{ borderRadius: 10, fontSize: 11, fontWeight: 600 }}>
-                  +18.2% Growth
-                </Tag>
               </div>
             }
             className="admin-dashboard-chart-card admin-dashboard-active-card"
@@ -543,7 +536,7 @@ export function AdminDashboardPage() {
               title: "Accreditation Status",
               key: "status",
               render: () => (
-                <Tag color="green" style={{ borderRadius: 10, fontWeight: 600 }}>
+                <Tag color="blue" style={{ borderRadius: 10, fontWeight: 600 }}>
                   Certified Partner
                 </Tag>
               ),

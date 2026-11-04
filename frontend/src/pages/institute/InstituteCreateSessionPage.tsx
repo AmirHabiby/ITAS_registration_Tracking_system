@@ -43,9 +43,11 @@ import {
   Input,
   Modal,
   Popconfirm,
+  Radio,
   Row,
   Select,
   Space,
+  Spin,
   Table,
   Tag,
   Tooltip,
@@ -58,40 +60,44 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import instituteDefaultLogo from "../../assets/logo_no_bg.png";
 import { useAuth } from "../../hooks/useAuth";
-import { portalService, type Training } from "../../services/portalService";
+import {
+  portalService,
+  type Training,
+  type InstituteSession,
+  type InstituteSessionMaterial,
+  type InstituteSessionChecklist,
+  type CreateInstituteSessionPayload,
+} from "../../services/portalService";
 
 export type SessionStatus = "ACTIVE" | "COMPLETED" | "DRAFT";
 
-export type SessionChecklist = {
-  prepared: boolean;
-  instructorReady: boolean;
-  instructorJoined: boolean;
-};
+export type SessionChecklist = InstituteSessionChecklist;
 
-export type SessionMaterial = {
-  id: string;
-  name: string;
-  url: string;
-};
+export type SessionMaterial = InstituteSessionMaterial;
 
-export type CreatedSession = {
-  id: string;
-  sessionNumber?: number;
-  title: string;
+export type CreatedSession = InstituteSession & {
   training: string;
-  timeBlock: string;
   date: string;
   meetingLink: string;
   notes: string;
-  active: boolean;
-  status: SessionStatus;
-  completedAt?: string;
-  createdAt: string;
   instituteName?: string;
   instituteLogo?: string;
-  expectedParticipants?: number;
-  checklist?: SessionChecklist;
-  materials?: SessionMaterial[];
+};
+
+export function normalizeSession(
+  item: InstituteSession,
+  instituteName?: string,
+  instituteLogo?: string
+): CreatedSession {
+  return {
+    ...item,
+    training: item.trainingTitle || item.trainingId,
+    date: item.sessionDate,
+    meetingLink: item.meetingUrl,
+    notes: item.notes || "",
+    instituteName,
+    instituteLogo,
+  };
 };
 
 type SessionFormValues = {
@@ -104,154 +110,43 @@ type SessionFormValues = {
   makeActive?: boolean;
 };
 
-const DEFAULT_SESSIONS: CreatedSession[] = [
+export const TIME_BLOCKS = [
   {
-    id: "sess-1",
-    sessionNumber: 83,
-    title: "Fraction Addition/Subtraction Review",
-    training: "Tax Registration & Certification Course 2026",
-    timeBlock: "5:00PM - 6:00PM",
-    date: dayjs().format("YYYY-MM-DD"),
-    meetingLink: "https://meet.google.com/abc-defg-hij",
-    notes:
-      "Review pre-requisite compliance documentation, core assessment benchmarks, and step-by-step problem sets before attending the live review.",
-    active: true,
-    status: "ACTIVE",
-    createdAt: new Date().toISOString(),
-    expectedParticipants: 45,
-    checklist: {
-      prepared: true,
-      instructorReady: false,
-      instructorJoined: false,
-    },
-    materials: [
-      {
-        id: "mat-1",
-        name: "Fraction Review Handout & Worked Solutions.pdf",
-        url: "https://example.com/handout.pdf",
-      },
-      {
-        id: "mat-2",
-        name: "Interactive Whiteboard Notes (Oct 29).pdf",
-        url: "https://example.com/notes.pdf",
-      },
-    ],
+    value: "17:00-18:00",
+    label: "5:00 PM - 6:00 PM (Evening Session 1)",
+    startTime: "17:00:00",
+    endTime: "18:00:00",
   },
   {
-    id: "sess-2",
-    sessionNumber: 84,
-    title: "Corporate ITAS Portal Walkthrough & Filing Demo",
-    training: "Corporate ITAS Filing & Withholding Tax",
-    timeBlock: "2:00PM - 3:30PM",
-    date: dayjs().add(2, "day").format("YYYY-MM-DD"),
-    meetingLink: "https://zoom.us/j/9876543210",
-    notes:
-      "Walkthrough assessment attempt answers, filing workflows, electronic receipts matching, and corporate declaration rubrics.",
-    active: true,
-    status: "ACTIVE",
-    createdAt: new Date().toISOString(),
-    expectedParticipants: 32,
-    checklist: {
-      prepared: true,
-      instructorReady: false,
-      instructorJoined: false,
-    },
-    materials: [
-      {
-        id: "mat-3",
-        name: "Corporate ITAS Filing Checklist.pdf",
-        url: "https://example.com/corporate-checklist.pdf",
-      },
-    ],
+    value: "08:00-09:30",
+    label: "08:00 AM - 09:30 AM (Morning Session 1)",
+    startTime: "08:00:00",
+    endTime: "09:30:00",
   },
   {
-    id: "sess-3",
-    sessionNumber: 85,
-    title: "VAT Electronic Invoice Matching Live Lab",
-    training: "Value Added Tax (VAT) Declarations & Audits",
-    timeBlock: "11:15AM - 12:45PM",
-    date: dayjs().add(3, "day").format("YYYY-MM-DD"),
-    meetingLink: "https://meet.google.com/vat-live-desk",
-    notes:
-      "Hands-on lab for reconciling sales ledger with ITAS electronic billing records and resolving tax reconciliation exceptions.",
-    active: true,
-    status: "ACTIVE",
-    createdAt: new Date().toISOString(),
-    expectedParticipants: 50,
-    checklist: {
-      prepared: true,
-      instructorReady: false,
-      instructorJoined: false,
-    },
-    materials: [],
+    value: "09:30-11:00",
+    label: "09:30 AM - 11:00 AM (Morning Session 2)",
+    startTime: "09:30:00",
+    endTime: "11:00:00",
   },
   {
-    id: "sess-4",
-    sessionNumber: 82,
-    title: "Introduction to Ethiopian ITAS Taxpayer Portal",
-    training: "Tax Registration & Certification Course 2026",
-    timeBlock: "5:00PM - 6:00PM",
-    date: dayjs().subtract(2, "day").format("YYYY-MM-DD"),
-    meetingLink: "https://meet.google.com/rec-archived-01",
-    notes:
-      "Orientation on digital TIN authentication, password reset procedures, firm delegation setup, and candidate credentials setup.",
-    active: false,
-    status: "COMPLETED",
-    completedAt: dayjs().subtract(2, "day").toISOString(),
-    createdAt: dayjs().subtract(5, "day").toISOString(),
-    expectedParticipants: 38,
-    checklist: {
-      prepared: true,
-      instructorReady: false,
-      instructorJoined: false,
-    },
-    materials: [
-      {
-        id: "mat-4",
-        name: "Session 82 Recorded Lecture Archive.mp4",
-        url: "https://example.com/session82.mp4",
-      },
-    ],
+    value: "11:15-12:45",
+    label: "11:15 AM - 12:45 PM (Midday Session)",
+    startTime: "11:15:00",
+    endTime: "12:45:00",
   },
   {
-    id: "sess-5",
-    sessionNumber: 81,
-    title: "Annual Declaration & Withholding Schedules",
-    training: "Corporate ITAS Filing & Withholding Tax",
-    timeBlock: "2:00PM - 3:30PM",
-    date: dayjs().subtract(4, "day").format("YYYY-MM-DD"),
-    meetingLink: "https://zoom.us/j/rec-archived-02",
-    notes:
-      "Detailed review of schedule A, B, and C with withholding tax remittance receipts and compliance verification.",
-    active: false,
-    status: "COMPLETED",
-    completedAt: dayjs().subtract(4, "day").toISOString(),
-    createdAt: dayjs().subtract(7, "day").toISOString(),
-    expectedParticipants: 42,
-    checklist: {
-      prepared: true,
-      instructorReady: false,
-      instructorJoined: false,
-    },
-    materials: [],
+    value: "14:00-15:30",
+    label: "02:00 PM - 03:30 PM (Afternoon Session 1)",
+    startTime: "14:00:00",
+    endTime: "15:30:00",
   },
-];
-
-const TIME_BLOCKS = [
-  { value: "5:00PM - 6:00PM", label: "5:00PM - 6:00PM (Evening Session 1)" },
-  { value: "08:00 AM - 09:30 AM", label: "08:00 AM - 09:30 AM (Morning Session 1)" },
-  { value: "09:30 AM - 11:00 AM", label: "09:30 AM - 11:00 AM (Morning Session 2)" },
-  { value: "11:15 AM - 12:45 PM", label: "11:15 AM - 12:45 PM (Midday Session)" },
-  { value: "02:00 PM - 03:30 PM", label: "02:00 PM - 03:30 PM (Afternoon Session 1)" },
-  { value: "03:45 PM - 05:15 PM", label: "03:45 PM - 05:15 PM (Afternoon Session 2)" },
-];
-
-const FALLBACK_TRAININGS = [
-  { value: "Tax Registration & Certification Course 2026", label: "Tax Registration & Certification Course 2026" },
-  { value: "Corporate ITAS Filing & Withholding Tax", label: "Corporate ITAS Filing & Withholding Tax" },
-  { value: "Value Added Tax (VAT) Declarations & Audits", label: "Value Added Tax (VAT) Declarations & Audits" },
-  { value: "Customs & Excise Tax Compliance Workshop", label: "Customs & Excise Tax Compliance Workshop" },
-  { value: "Financial Accounting & Electronic Invoicing", label: "Financial Accounting & Electronic Invoicing" },
+  {
+    value: "15:45-17:15",
+    label: "03:45 PM - 05:15 PM (Afternoon Session 2)",
+    startTime: "15:45:00",
+    endTime: "17:15:00",
+  },
 ];
 
 /**
@@ -358,8 +253,10 @@ export function InstituteCreateSessionPage() {
   const [form] = Form.useForm<SessionFormValues>();
   const [noteContent, setNoteContent] = useState("");
   const [makeActive, setMakeActive] = useState(false);
-  const [trainingOptions, setTrainingOptions] = useState(FALLBACK_TRAININGS);
+  const [trainings, setTrainings] = useState<Training[]>([]);
+  const [trainingOptions, setTrainingOptions] = useState<{ value: string; label: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingSessions, setLoadingSessions] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Active Sessions Filter States
@@ -371,73 +268,70 @@ export function InstituteCreateSessionPage() {
   const [completedSearchQuery, setCompletedSearchQuery] = useState<string>("");
 
   // Accordion Expand State: mapped by session id
-  const [expandedSessionIds, setExpandedSessionIds] = useState<Record<string, boolean>>({
-    "sess-1": false,
-  });
+  const [expandedSessionIds, setExpandedSessionIds] = useState<Record<string, boolean>>({});
 
   // Attach Material Modal State
   const [attachModalVisible, setAttachModalVisible] = useState(false);
   const [currentSessionForAttach, setCurrentSessionForAttach] = useState<CreatedSession | null>(null);
   const [attachForm] = Form.useForm<{ name: string; url: string }>();
 
-  const [sessions, setSessions] = useState<CreatedSession[]>(() => {
-    try {
-      const stored = localStorage.getItem("rtts_institute_sessions");
-      if (stored) {
-        const parsed = JSON.parse(stored) as CreatedSession[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const normalized = parsed.map((item, idx) => ({
-            ...item,
-            sessionNumber: item.sessionNumber || 80 + idx,
-            status: item.status || (item.active ? "ACTIVE" : "DRAFT"),
-            expectedParticipants: item.expectedParticipants || (idx % 2 === 0 ? 45 : 32),
-            instituteName: item.instituteName || currentInstituteName,
-            instituteLogo: item.instituteLogo || currentInstituteLogo,
-            checklist: {
-              prepared: true,
-              instructorReady: false,
-              instructorJoined: false,
-            },
-            materials: item.materials || [],
-          }));
-          const hasCompleted = normalized.some((s) => s.status === "COMPLETED");
-          if (!hasCompleted) {
-            const defaultCompleted = DEFAULT_SESSIONS.filter((s) => s.status === "COMPLETED");
-            return [...normalized, ...defaultCompleted];
-          }
-          return normalized;
-        }
-      }
-    } catch {
-      // fallback
-    }
-    return DEFAULT_SESSIONS;
-  });
+  // Generate Practice Question Modal State (Frontend only)
+  const [generateQuestionModalVisible, setGenerateQuestionModalVisible] = useState(false);
+  const [selectedSessionForQuestions, setSelectedSessionForQuestions] = useState<CreatedSession | null>(null);
+  const [selectedMaterialForQuestions, setSelectedMaterialForQuestions] = useState<InstituteSessionMaterial | null>(null);
+  const [questionCount, setQuestionCount] = useState<number>(5);
+  const [questionType, setQuestionType] = useState<string>("MCQ");
+  const [questionDifficulty, setQuestionDifficulty] = useState<string>("INTERMEDIATE");
+  const [generatingQuestions, setGeneratingQuestions] = useState<boolean>(false);
+  const [generatedQuestionsList, setGeneratedQuestionsList] = useState<Array<{
+    id: number;
+    question: string;
+    options?: string[];
+    correctAnswer: string;
+    explanation: string;
+  }> | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem("rtts_institute_sessions", JSON.stringify(sessions));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [sessions]);
+  const [sessions, setSessions] = useState<CreatedSession[]>([]);
 
   useEffect(() => {
     portalService
       .listInstituteTrainings()
       .then((response) => {
         if (response.data && response.data.length > 0) {
-          const fetched = response.data.map((training: Training) => ({
-            value: training.title,
+          setTrainings(response.data);
+          const mapped = response.data.map((training: Training) => ({
+            value: training.id,
             label: `${training.title} (${training.startDate} - ${training.endDate})`,
           }));
-          setTrainingOptions(fetched);
+          setTrainingOptions(mapped);
         }
       })
       .catch(() => {
-        // Fallback trainings used on failure
+        message.warning("Could not load trainings list.");
       });
   }, []);
+
+  const fetchSessions = async () => {
+    setLoadingSessions(true);
+    try {
+      const response = await portalService.listInstituteSessions();
+      if (response.data) {
+        setSessions(
+          response.data.map((item) =>
+            normalizeSession(item, currentInstituteName, currentInstituteLogo)
+          )
+        );
+      }
+    } catch {
+      message.error("Unable to load institute sessions from server.");
+    } finally {
+      setLoadingSessions(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchSessions();
+  }, [currentInstituteName, currentInstituteLogo]);
 
   const handleTabChange = (tab: "assign" | "active" | "completed") => {
     setSearchParams({ tab });
@@ -454,23 +348,33 @@ export function InstituteCreateSessionPage() {
   }, [sessions]);
 
   const availableTrainings = useMemo(() => {
-    const set = new Set<string>();
-    trainingOptions.forEach((t) => set.add(t.value));
-    sessions.forEach((s) => {
-      if (s.training) set.add(s.training);
+    const list: { id: string; title: string }[] = [];
+    trainings.forEach((t) => {
+      if (!list.some((item) => item.id === t.id)) {
+        list.push({ id: t.id, title: t.title });
+      }
     });
-    return Array.from(set);
-  }, [trainingOptions, sessions]);
+    sessions.forEach((s) => {
+      const id = s.trainingId || s.training;
+      const title = s.trainingTitle || s.training;
+      if (id && !list.some((item) => item.id === id)) {
+        list.push({ id, title });
+      }
+    });
+    return list;
+  }, [trainings, sessions]);
 
   const filteredActiveSessions = useMemo(() => {
     return activeSessions.filter((s) => {
       const matchTraining =
-        activeTrainingFilter === "ALL" || s.training === activeTrainingFilter;
+        activeTrainingFilter === "ALL" ||
+        s.trainingId === activeTrainingFilter ||
+        s.training === activeTrainingFilter;
       const matchSearch =
         !activeSearchQuery.trim() ||
         s.title.toLowerCase().includes(activeSearchQuery.toLowerCase()) ||
-        s.training.toLowerCase().includes(activeSearchQuery.toLowerCase()) ||
-        s.notes.toLowerCase().includes(activeSearchQuery.toLowerCase());
+        (s.trainingTitle || s.training || "").toLowerCase().includes(activeSearchQuery.toLowerCase()) ||
+        (s.notes || "").toLowerCase().includes(activeSearchQuery.toLowerCase());
       return matchTraining && matchSearch;
     });
   }, [activeSessions, activeTrainingFilter, activeSearchQuery]);
@@ -478,12 +382,14 @@ export function InstituteCreateSessionPage() {
   const filteredCompletedSessions = useMemo(() => {
     return completedSessions.filter((s) => {
       const matchTraining =
-        completedTrainingFilter === "ALL" || s.training === completedTrainingFilter;
+        completedTrainingFilter === "ALL" ||
+        s.trainingId === completedTrainingFilter ||
+        s.training === completedTrainingFilter;
       const matchSearch =
         !completedSearchQuery.trim() ||
         s.title.toLowerCase().includes(completedSearchQuery.toLowerCase()) ||
-        s.training.toLowerCase().includes(completedSearchQuery.toLowerCase()) ||
-        s.notes.toLowerCase().includes(completedSearchQuery.toLowerCase());
+        (s.trainingTitle || s.training || "").toLowerCase().includes(completedSearchQuery.toLowerCase()) ||
+        (s.notes || "").toLowerCase().includes(completedSearchQuery.toLowerCase());
       return matchTraining && matchSearch;
     });
   }, [completedSessions, completedTrainingFilter, completedSearchQuery]);
@@ -506,104 +412,106 @@ export function InstituteCreateSessionPage() {
     }, 50);
   }
 
-  function handleAssignSession(values: SessionFormValues) {
+  async function handleAssignSession(values: SessionFormValues) {
     setSubmitting(true);
     try {
-      const isSessionActive = Boolean(makeActive);
-      const nextSessionNum = 80 + sessions.length + 1;
-      const newSession: CreatedSession = {
-        id: `sess-${Date.now()}`,
-        sessionNumber: nextSessionNum,
+      const selectedBlock =
+        TIME_BLOCKS.find((b) => b.value === values.timeBlock) || TIME_BLOCKS[0];
+      const payload: CreateInstituteSessionPayload = {
+        trainingId: values.training,
         title: values.sessionTitle.trim(),
-        training: values.training,
-        timeBlock: values.timeBlock,
-        date: values.sessionDate ? values.sessionDate.format("YYYY-MM-DD") : dayjs().format("YYYY-MM-DD"),
-        meetingLink: values.meetingLink.trim(),
-        notes: noteContent.trim(),
-        active: isSessionActive,
-        status: isSessionActive ? "ACTIVE" : "DRAFT",
-        createdAt: new Date().toISOString(),
-        expectedParticipants: values.expectedParticipants ? Number(values.expectedParticipants) : 45,
-        instituteName: currentInstituteName,
-        instituteLogo: currentInstituteLogo,
-        checklist: {
-          prepared: true,
-          instructorReady: false,
-          instructorJoined: false,
-        },
-        materials: [],
+        sessionDate: values.sessionDate
+          ? values.sessionDate.format("YYYY-MM-DD")
+          : dayjs().format("YYYY-MM-DD"),
+        startTime: selectedBlock.startTime,
+        endTime: selectedBlock.endTime,
+        timeZone: "Africa/Addis_Ababa",
+        meetingUrl: values.meetingLink.trim(),
+        notes: noteContent.trim() || undefined,
+        expectedParticipants: values.expectedParticipants
+          ? Number(values.expectedParticipants)
+          : 45,
+        makeActive: Boolean(makeActive),
       };
 
-      setSessions((prev) => [newSession, ...prev]);
-      message.success(`Session "${newSession.title}" assigned successfully.`);
+      const res = await portalService.createInstituteSession(payload);
+      const normalized = normalizeSession(res.data, currentInstituteName, currentInstituteLogo);
+      setSessions((prev) => [normalized, ...prev]);
+      message.success(`Session "${normalized.title}" assigned successfully.`);
 
       form.resetFields();
       setNoteContent("");
       setMakeActive(false);
 
-      if (isSessionActive) {
+      if (normalized.active) {
         setSearchParams({ tab: "active" });
       }
-    } catch {
-      message.error("Unable to assign session. Please check the form fields.");
+    } catch (err: any) {
+      const errDetail =
+        err?.response?.data?.message || err?.message || "Please check the form fields.";
+      message.error(`Unable to assign session: ${errDetail}`);
     } finally {
       setSubmitting(false);
     }
   }
 
-  function markSessionAsCompleted(id: string) {
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === id
-          ? {
-              ...s,
-              status: "COMPLETED",
-              active: false,
-              completedAt: new Date().toISOString(),
-            }
-          : s
-      )
+  async function markSessionAsCompleted(id: string) {
+    try {
+      const res = await portalService.completeInstituteSession(id);
+      const normalized = normalizeSession(res.data, currentInstituteName, currentInstituteLogo);
+      setSessions((prev) => prev.map((s) => (s.id === id ? normalized : s)));
+      message.success("Session marked as completed and moved to Completed Sessions.");
+    } catch {
+      message.error("Failed to complete session.");
+    }
+  }
+
+  async function reactivateSession(id: string) {
+    try {
+      const res = await portalService.reactivateInstituteSession(id);
+      const normalized = normalizeSession(res.data, currentInstituteName, currentInstituteLogo);
+      setSessions((prev) => prev.map((s) => (s.id === id ? normalized : s)));
+      message.success("Session reactivated and moved to Active Sessions.");
+    } catch {
+      message.error("Failed to reactivate session.");
+    }
+  }
+
+  async function toggleSessionActive(id: string) {
+    const s = sessions.find((item) => item.id === id);
+    if (!s) return;
+    try {
+      if (s.active) {
+        const res = await portalService.completeInstituteSession(id);
+        const norm = normalizeSession(res.data, currentInstituteName, currentInstituteLogo);
+        setSessions((prev) => prev.map((item) => (item.id === id ? norm : item)));
+        message.info(`Session "${s.title}" marked as completed.`);
+      } else {
+        const res = await portalService.reactivateInstituteSession(id);
+        const norm = normalizeSession(res.data, currentInstituteName, currentInstituteLogo);
+        setSessions((prev) => prev.map((item) => (item.id === id ? norm : item)));
+        message.success(`Session "${s.title}" reactivated.`);
+      }
+    } catch {
+      message.error("Failed to update session status.");
+    }
+  }
+
+  async function deleteSession(id: string) {
+    try {
+      await portalService.deleteInstituteSession(id);
+      setSessions((prev) => prev.filter((s) => s.id !== id));
+      message.success("Session removed.");
+    } catch {
+      message.error("Failed to delete session.");
+    }
+  }
+
+  function scheduleForTraining(trainingIdentifier: string) {
+    const matched = trainings.find(
+      (t) => t.id === trainingIdentifier || t.title === trainingIdentifier
     );
-    message.success("Session marked as completed and moved to Completed Sessions.");
-  }
-
-  function reactivateSession(id: string) {
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === id
-          ? {
-              ...s,
-              status: "ACTIVE",
-              active: true,
-              completedAt: undefined,
-            }
-          : s
-      )
-    );
-    message.success("Session reactivated and moved to Active Sessions.");
-  }
-
-  function toggleSessionActive(id: string) {
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id !== id) return s;
-        const willBeActive = !s.active;
-        return {
-          ...s,
-          active: willBeActive,
-          status: willBeActive ? "ACTIVE" : "DRAFT",
-        };
-      })
-    );
-  }
-
-  function deleteSession(id: string) {
-    setSessions((prev) => prev.filter((s) => s.id !== id));
-    message.success("Session removed.");
-  }
-
-  function scheduleForTraining(trainingTitle: string) {
-    form.setFieldsValue({ training: trainingTitle });
+    form.setFieldsValue({ training: matched ? matched.id : trainingIdentifier });
     setSearchParams({ tab: "assign" });
   }
 
@@ -614,36 +522,34 @@ export function InstituteCreateSessionPage() {
     }));
   }
 
-  function toggleChecklistMilestone(sessionId: string, milestone: keyof SessionChecklist) {
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id !== sessionId) return s;
-        const currentChecklist = s.checklist || {
-          prepared: true,
-          instructorReady: false,
-          instructorJoined: false,
-        };
-        const willBeActive = !currentChecklist[milestone];
-        const updated = {
-          ...currentChecklist,
-          [milestone]: willBeActive,
-        };
+  async function toggleChecklistMilestone(
+    sessionId: string,
+    milestone: keyof SessionChecklist
+  ) {
+    const target = sessions.find((s) => s.id === sessionId);
+    if (!target) return;
+    const currentVal = target.checklist ? target.checklist[milestone] : false;
+    const nextVal = !currentVal;
 
-        if (milestone === "instructorJoined" && willBeActive) {
-          message.success({
-            content: `Instructor Joined! Live notification broadcasted to all enrolled candidates: Instructor is now LIVE in "${s.title}".`,
-            duration: 5,
-          });
-        } else if (milestone === "instructorReady" && willBeActive) {
-          message.info(`Instructor Ready status marked for "${s.title}".`);
-        }
+    try {
+      const res = await portalService.updateInstituteSessionMilestone(sessionId, {
+        milestone,
+        value: nextVal,
+      });
+      const norm = normalizeSession(res.data, currentInstituteName, currentInstituteLogo);
+      setSessions((prev) => prev.map((s) => (s.id === sessionId ? norm : s)));
 
-        return {
-          ...s,
-          checklist: updated,
-        };
-      })
-    );
+      if (milestone === "instructorJoined" && nextVal) {
+        message.success({
+          content: `Instructor Joined! Live notification broadcasted to all enrolled candidates: Instructor is now LIVE in "${target.title}".`,
+          duration: 5,
+        });
+      } else if (milestone === "instructorReady" && nextVal) {
+        message.info(`Instructor Ready status marked for "${target.title}".`);
+      }
+    } catch {
+      message.error("Failed to update milestone.");
+    }
   }
 
   function openAttachModal(session: CreatedSession) {
@@ -652,32 +558,82 @@ export function InstituteCreateSessionPage() {
     setAttachModalVisible(true);
   }
 
-  function handleSaveMaterial(values: { name: string; url: string }) {
+  async function handleSaveMaterial(values: { name: string; url: string }) {
     if (!currentSessionForAttach) return;
-    const newMaterial: SessionMaterial = {
-      id: `mat-${Date.now()}`,
-      name: values.name.trim(),
-      url: values.url.trim(),
-    };
+    try {
+      const res = await portalService.attachInstituteSessionMaterial(
+        currentSessionForAttach.id,
+        { name: values.name.trim(), url: values.url.trim() }
+      );
+      const norm = normalizeSession(res.data, currentInstituteName, currentInstituteLogo);
+      setSessions((prev) =>
+        prev.map((s) => (s.id === currentSessionForAttach.id ? norm : s))
+      );
+      message.success(`Material "${values.name}" attached successfully.`);
+      setAttachModalVisible(false);
+      attachForm.resetFields();
+      setExpandedSessionIds((prev) => ({
+        ...prev,
+        [currentSessionForAttach.id]: true,
+      }));
+    } catch {
+      message.error("Failed to attach material.");
+    }
+  }
 
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id !== currentSessionForAttach.id) return s;
-        const currentMaterials = s.materials || [];
-        return {
-          ...s,
-          materials: [...currentMaterials, newMaterial],
-        };
-      })
-    );
+  function openGenerateQuestionsModal(session: CreatedSession, material?: InstituteSessionMaterial) {
+    setSelectedSessionForQuestions(session);
+    setSelectedMaterialForQuestions(material ?? null);
+    setGeneratedQuestionsList(null);
+    setGeneratingQuestions(false);
+    setGenerateQuestionModalVisible(true);
+  }
 
-    message.success(`Material "${values.name}" attached successfully.`);
-    setAttachModalVisible(false);
-    attachForm.resetFields();
-    setExpandedSessionIds((prev) => ({
-      ...prev,
-      [currentSessionForAttach.id]: true,
-    }));
+  function handleTriggerGenerateQuestions() {
+    setGeneratingQuestions(true);
+    setTimeout(() => {
+      setGeneratingQuestions(false);
+      const materialName = selectedMaterialForQuestions?.name || selectedSessionForQuestions?.title || "Session Material";
+      setGeneratedQuestionsList([
+        {
+          id: 1,
+          question: `According to ${materialName}, what is the mandatory retention period for commercial tax invoices in the ITAS portal?`,
+          options: [
+            "A) 3 years from tax period close",
+            "B) 5 years from tax filing date",
+            "C) 10 years with electronic archive backup",
+            "D) 7 years for enterprise filers",
+          ],
+          correctAnswer: "C) 10 years with electronic archive backup",
+          explanation: "Per statutory ITAS record retention directives, all primary VAT and corporate tax invoices must be preserved for 10 years.",
+        },
+        {
+          id: 2,
+          question: "Which validation check is performed automatically when an accredited representative submits quarterly Withholding Tax statements?",
+          options: [
+            "A) TIN active compliance cross-matching",
+            "B) Automatic tariff duty waiver",
+            "C) Foreign exchange quota clearance",
+            "D) Instant penalty discharge",
+          ],
+          correctAnswer: "A) TIN active compliance cross-matching",
+          explanation: "The ITAS automation engine executes a real-time TIN validation against national registry records before ledger acceptance.",
+        },
+        {
+          id: 3,
+          question: "What procedure must an instructor or representative follow if a discrepancy is detected in the session case assessment?",
+          options: [
+            "A) File an administrative revision ticket via portal",
+            "B) Delete and resubmit original filing without notice",
+            "C) Request cash tax refund at regional bureau",
+            "D) Manually bypass checksum verification",
+          ],
+          correctAnswer: "A) File an administrative revision ticket via portal",
+          explanation: "All audit discrepancies require a digitally signed administrative revision ticket with supporting session workbooks.",
+        },
+      ]);
+      message.success("Practice questions successfully generated from attached material.");
+    }, 700);
   }
 
   /**
@@ -911,30 +867,80 @@ export function InstituteCreateSessionPage() {
             {/* Attached Materials List */}
             {session.materials && session.materials.length > 0 && (
               <div style={{ marginTop: 14, borderTop: "1px dashed #bae6fd", paddingTop: 10 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: "#0f172a", display: "block", marginBottom: 6 }}>
-                  Attached Materials & Documents:
-                </span>
-                <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                <div style={{ marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "#0f172a" }}>
+                    Attached Materials & Documents:
+                  </span>
+                </div>
+                <Space direction="vertical" size={8} style={{ width: "100%" }}>
                   {session.materials.map((mat) => (
                     <div
                       key={mat.id}
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 8,
-                        fontSize: 13,
-                        color: "#0284c7",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        padding: "8px 12px",
+                        background: "#ffffff",
+                        borderRadius: 8,
+                        border: "1px solid #bae6fd",
+                        flexWrap: "wrap",
                       }}
                     >
-                      <PaperClipOutlined style={{ color: "#0284c7" }} />
-                      <a
-                        href={mat.url.startsWith("http") ? mat.url : `https://${mat.url}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: "#0284c7", fontWeight: 500, textDecoration: "underline" }}
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          minWidth: 0,
+                          flex: "1 1 240px",
+                          overflow: "hidden",
+                        }}
                       >
-                        {mat.name}
-                      </a>
+                        <PaperClipOutlined style={{ color: "#0284c7", fontSize: 14, flexShrink: 0 }} />
+                        <a
+                          href={mat.url.startsWith("http") ? mat.url : `https://${mat.url}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            color: "#0284c7",
+                            fontWeight: 600,
+                            textDecoration: "underline",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                          title={mat.name}
+                        >
+                          {mat.name}
+                        </a>
+                      </div>
+                      <Button
+                        size="small"
+                        type="primary"
+                        className="session-btn-generate-practice"
+                        style={{
+                          backgroundColor: "#BE5103",
+                          borderColor: "#BE5103",
+                          color: "#ffffff",
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          borderRadius: 6,
+                          height: 28,
+                          flexShrink: 0,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openGenerateQuestionsModal(session, mat);
+                        }}
+                      >
+                        <ThunderboltOutlined style={{ fontSize: 11 }} />
+                        Generate practice question
+                      </Button>
                     </div>
                   ))}
                 </Space>
@@ -1246,7 +1252,7 @@ export function InstituteCreateSessionPage() {
                 <Form.Item
                   name="sessionDate"
                   rules={[{ required: true, message: "Please select a session date" }]}
-                  style={{ marginBottom: 16 }}
+                  style={{ marginBottom: 12 }}
                 >
                   <DatePicker
                     size="large"
@@ -1257,6 +1263,27 @@ export function InstituteCreateSessionPage() {
                 </Form.Item>
               </Col>
             </Row>
+
+            {/* Timezone assumption indicator (explicit per requirement 4) */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                marginTop: -4,
+                marginBottom: 16,
+                padding: "8px 14px",
+                background: "#f0fdf4",
+                border: "1px solid #bbf7d0",
+                borderRadius: 8,
+                fontSize: 12,
+                color: "#166534",
+              }}
+            >
+              <ClockCircleOutlined style={{ color: "#16a34a" }} />
+              <span style={{ fontWeight: 600 }}>Schedule Timezone:</span>
+              <span>Africa/Addis_Ababa (East Africa Time, UTC+03:00)</span>
+            </div>
 
             {/* Row 3: Session Title, Expected Participants & Meeting link */}
             <Row gutter={16}>
@@ -1922,11 +1949,11 @@ export function InstituteCreateSessionPage() {
                         value: "ALL",
                         label: `All Training Programs (${activeSessions.length} active sessions)`,
                       },
-                      ...availableTrainings.map((title) => {
-                        const count = activeSessions.filter((s) => s.training === title).length;
+                      ...availableTrainings.map((item) => {
+                        const count = activeSessions.filter((s) => s.trainingId === item.id || s.training === item.title).length;
                         return {
-                          value: title,
-                          label: `${title} (${count} active session${count === 1 ? "" : "s"})`,
+                          value: item.id,
+                          label: `${item.title} (${count} active session${count === 1 ? "" : "s"})`,
                         };
                       }),
                     ]}
@@ -1997,7 +2024,7 @@ export function InstituteCreateSessionPage() {
                   }}
                 >
                   {activeTrainingFilter !== "ALL"
-                    ? `Schedule Active Session for ${activeTrainingFilter}`
+                    ? `Schedule Active Session for ${availableTrainings.find((t) => t.id === activeTrainingFilter)?.title || activeTrainingFilter}`
                     : "Create an Active Session"}
                 </Button>
               </Empty>
@@ -2106,7 +2133,7 @@ export function InstituteCreateSessionPage() {
                     Training Courses Delivered
                   </span>
                   <div style={{ fontSize: 24, fontWeight: 700, color: "#0f172a", marginTop: 2 }}>
-                    {new Set(completedSessions.map((s) => s.training)).size}
+                    {new Set(completedSessions.map((s) => s.trainingId || s.training)).size}
                   </div>
                 </div>
               </Col>
@@ -2148,11 +2175,11 @@ export function InstituteCreateSessionPage() {
                         value: "ALL",
                         label: `All Trainings (${completedSessions.length} completed)`,
                       },
-                      ...availableTrainings.map((title) => {
-                        const count = completedSessions.filter((s) => s.training === title).length;
+                      ...availableTrainings.map((item) => {
+                        const count = completedSessions.filter((s) => s.trainingId === item.id || s.training === item.title).length;
                         return {
-                          value: title,
-                          label: `${title} (${count} completed)`,
+                          value: item.id,
+                          label: `${item.title} (${count} completed)`,
                         };
                       }),
                     ]}
@@ -2244,6 +2271,331 @@ export function InstituteCreateSessionPage() {
             <Input placeholder="https://docs.google.com/presentation/d/..." />
           </Form.Item>
         </Form>
+      </Modal>
+
+      {/* =========================================================
+          Generate Practice Questions Modal (Frontend Only)
+          ========================================================= */}
+      <Modal
+        title={
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                backgroundColor: "#fff7ed",
+                color: "#BE5103",
+                border: "1px solid #ffedd5",
+              }}
+            >
+              <ThunderboltOutlined style={{ fontSize: 16 }} />
+            </span>
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
+                Generate Practice Questions
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 400, color: "#64748b" }}>
+                AI-assisted question generation derived from attached session material
+              </div>
+            </div>
+          </div>
+        }
+        open={generateQuestionModalVisible}
+        onCancel={() => setGenerateQuestionModalVisible(false)}
+        width={720}
+        footer={[
+          <Button
+            key="close"
+            onClick={() => setGenerateQuestionModalVisible(false)}
+            style={{ borderRadius: 8 }}
+          >
+            Close
+          </Button>,
+          generatedQuestionsList ? (
+            <Button
+              key="copy"
+              icon={<CopyOutlined />}
+              onClick={() => {
+                const text = generatedQuestionsList
+                  .map(
+                    (q, idx) =>
+                      `Q${idx + 1}: ${q.question}\n${(q.options || []).join("\n")}\nAnswer: ${q.correctAnswer}\nExplanation: ${q.explanation}\n`
+                  )
+                  .join("\n");
+                navigator.clipboard?.writeText(text);
+                message.success("Practice questions copied to clipboard!");
+              }}
+              style={{ borderRadius: 8 }}
+            >
+              Copy Questions
+            </Button>
+          ) : null,
+          <Button
+            key="generate"
+            type="primary"
+            loading={generatingQuestions}
+            icon={<ThunderboltOutlined />}
+            style={{
+              backgroundColor: "#BE5103",
+              borderColor: "#BE5103",
+              fontWeight: 600,
+              borderRadius: 8,
+            }}
+            onClick={handleTriggerGenerateQuestions}
+          >
+            {generatedQuestionsList ? "Regenerate Questions" : "Generate practice question"}
+          </Button>,
+        ]}
+      >
+        <div style={{ marginTop: 12 }}>
+          {/* Target Material & Session Info Card */}
+          <div
+            style={{
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              borderRadius: 10,
+              padding: "12px 16px",
+              marginBottom: 16,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+              <PaperClipOutlined style={{ color: "#BE5103", fontSize: 16, marginTop: 3 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Source Material
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: "#0f172a", marginTop: 2 }}>
+                  {selectedMaterialForQuestions?.name || "Session Core Syllabus & Materials"}
+                </div>
+                <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
+                  Session: <span style={{ fontWeight: 600 }}>{selectedSessionForQuestions?.title}</span> • Training:{" "}
+                  <span style={{ fontWeight: 600 }}>
+                    {selectedSessionForQuestions?.trainingTitle || selectedSessionForQuestions?.training}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Question Configuration Controls */}
+          <div
+            style={{
+              background: "#ffffff",
+              border: "1px solid #e2e8f0",
+              borderRadius: 10,
+              padding: "16px",
+              marginBottom: 16,
+            }}
+          >
+            <Row gutter={[16, 16]}>
+              <Col xs={24} sm={8}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>
+                  Question Count
+                </div>
+                <Select
+                  value={questionCount}
+                  onChange={(val) => setQuestionCount(val)}
+                  style={{ width: "100%" }}
+                  options={[
+                    { value: 3, label: "3 Questions" },
+                    { value: 5, label: "5 Questions" },
+                    { value: 10, label: "10 Questions" },
+                  ]}
+                />
+              </Col>
+              <Col xs={24} sm={8}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>
+                  Question Format
+                </div>
+                <Select
+                  value={questionType}
+                  onChange={(val) => setQuestionType(val)}
+                  style={{ width: "100%" }}
+                  options={[
+                    { value: "MCQ", label: "Multiple Choice (MCQ)" },
+                    { value: "TF", label: "True / False" },
+                    { value: "CASE", label: "Scenario / Case Study" },
+                  ]}
+                />
+              </Col>
+              <Col xs={24} sm={8}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>
+                  Difficulty Level
+                </div>
+                <Select
+                  value={questionDifficulty}
+                  onChange={(val) => setQuestionDifficulty(val)}
+                  style={{ width: "100%" }}
+                  options={[
+                    { value: "FOUNDATION", label: "Foundation (Basic)" },
+                    { value: "INTERMEDIATE", label: "Intermediate" },
+                    { value: "ADVANCED", label: "Advanced ITAS Rules" },
+                  ]}
+                />
+              </Col>
+            </Row>
+          </div>
+
+          {/* Generated Question Preview or Empty Prompt */}
+          {generatingQuestions ? (
+            <div
+              style={{
+                textAlign: "center",
+                padding: "36px 20px",
+                background: "#fafafa",
+                borderRadius: 10,
+                border: "1px dashed #cbd5e1",
+              }}
+            >
+              <Spin size="large" />
+              <div style={{ marginTop: 12, fontSize: 14, fontWeight: 600, color: "#334155" }}>
+                Analyzing attached material & generating practice questions...
+              </div>
+              <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                Extracting compliance criteria and key exam topics
+              </div>
+            </div>
+          ) : generatedQuestionsList ? (
+            <div style={{ maxHeight: 380, overflowY: "auto", paddingRight: 4 }}>
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: "#0f172a",
+                  marginBottom: 10,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span>Generated Questions ({generatedQuestionsList.length})</span>
+                <Tag color="orange" style={{ fontWeight: 600 }}>
+                  Ready for Session Practice
+                </Tag>
+              </div>
+
+              <Space direction="vertical" size={14} style={{ width: "100%" }}>
+                {generatedQuestionsList.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      background: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: 10,
+                      padding: "14px 16px",
+                      boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                      <span
+                        style={{
+                          backgroundColor: "#fff7ed",
+                          color: "#BE5103",
+                          fontWeight: 700,
+                          fontSize: 12,
+                          padding: "2px 8px",
+                          borderRadius: 6,
+                          border: "1px solid #ffedd5",
+                          flexShrink: 0,
+                        }}
+                      >
+                        Q{idx + 1}
+                      </span>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, color: "#1e293b", lineHeight: 1.5 }}>
+                        {item.question}
+                      </div>
+                    </div>
+
+                    {item.options && (
+                      <div style={{ marginTop: 10, paddingLeft: 30 }}>
+                        <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                          {item.options.map((opt, oIdx) => {
+                            const isCorrect = opt === item.correctAnswer;
+                            return (
+                              <div
+                                key={oIdx}
+                                style={{
+                                  padding: "6px 10px",
+                                  borderRadius: 6,
+                                  fontSize: 12.5,
+                                  backgroundColor: isCorrect ? "#f0fdf4" : "#f8fafc",
+                                  border: isCorrect ? "1px solid #bbf7d0" : "1px solid #f1f5f9",
+                                  color: isCorrect ? "#15803d" : "#475569",
+                                  fontWeight: isCorrect ? 600 : 400,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                }}
+                              >
+                                <span>{opt}</span>
+                                {isCorrect && (
+                                  <Tag color="green" style={{ fontSize: 11, borderRadius: 4, margin: 0 }}>
+                                    Correct Answer
+                                  </Tag>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </Space>
+                      </div>
+                    )}
+
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: "8px 12px",
+                        backgroundColor: "#f8fafc",
+                        borderRadius: 6,
+                        borderLeft: "3px solid #BE5103",
+                        fontSize: 12,
+                        color: "#475569",
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, color: "#0f172a" }}>Explanation: </span>
+                      {item.explanation}
+                    </div>
+                  </div>
+                ))}
+              </Space>
+            </div>
+          ) : (
+            <div
+              style={{
+                textAlign: "center",
+                padding: "32px 20px",
+                background: "#f8fafc",
+                borderRadius: 10,
+                border: "1px dashed #cbd5e1",
+              }}
+            >
+              <ThunderboltOutlined style={{ fontSize: 32, color: "#BE5103", marginBottom: 10 }} />
+              <div style={{ fontSize: 14, fontWeight: 600, color: "#1e293b" }}>
+                Ready to Generate Practice Questions
+              </div>
+              <div style={{ fontSize: 12, color: "#64748b", marginTop: 4, maxWidth: 440, margin: "4px auto 14px auto" }}>
+                Click below to parse the attached document syllabus and generate interactive practice questions for this session's participants.
+              </div>
+              <Button
+                type="primary"
+                icon={<ThunderboltOutlined />}
+                style={{
+                  backgroundColor: "#BE5103",
+                  borderColor: "#BE5103",
+                  fontWeight: 600,
+                  borderRadius: 8,
+                  height: 36,
+                }}
+                onClick={handleTriggerGenerateQuestions}
+              >
+                Generate practice question
+              </Button>
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );

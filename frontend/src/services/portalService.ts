@@ -97,6 +97,54 @@ export type FirmDashboard = {
   delegated: boolean;
 };
 
+export type InstituteSessionChecklist = {
+  prepared: boolean;
+  instructorReady: boolean;
+  instructorJoined: boolean;
+};
+
+export type InstituteSessionMaterial = {
+  id: string;
+  name: string;
+  url: string;
+  createdAt?: string;
+};
+
+export type InstituteSession = {
+  id: string;
+  sessionNumber: number;
+  trainingId: string;
+  trainingTitle?: string;
+  title: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  timeZone: string;
+  timeBlock: string;
+  meetingUrl: string;
+  notes: string | null;
+  expectedParticipants: number;
+  active: boolean;
+  status: 'ACTIVE' | 'COMPLETED' | 'DRAFT';
+  checklist: InstituteSessionChecklist;
+  completedAt?: string | null;
+  createdAt: string;
+  materials: InstituteSessionMaterial[];
+};
+
+export type CreateInstituteSessionPayload = {
+  trainingId: string;
+  title: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  timeZone?: string;
+  meetingUrl: string;
+  notes?: string;
+  expectedParticipants?: number;
+  makeActive?: boolean;
+};
+
 export type Agent = {
   delegationId: string;
   representativeId: string;
@@ -337,6 +385,23 @@ export const portalService = {
   listAssessments: () => apiClient.get<Assessment[]>('/api/assessments'),
   submitAssessment: (body: { representativeUsername: string; score: number; remarks: string; assessmentDate: string }) =>
     apiClient.post<Assessment>('/api/assessments', body),
+
+  listInstituteSessions: () => apiClient.get<InstituteSession[]>('/api/institutes/me/sessions'),
+  createInstituteSession: (body: CreateInstituteSessionPayload) =>
+    apiClient.post<InstituteSession>('/api/institutes/me/sessions', body),
+  completeInstituteSession: (id: string) =>
+    apiClient.patch<InstituteSession>(`/api/institutes/me/sessions/${id}/complete`),
+  reactivateInstituteSession: (id: string) =>
+    apiClient.patch<InstituteSession>(`/api/institutes/me/sessions/${id}/reactivate`),
+  updateInstituteSessionMilestone: (id: string, body: { milestone: string; value: boolean }) =>
+    apiClient.patch<InstituteSession>(`/api/institutes/me/sessions/${id}/milestones`, body),
+  attachInstituteSessionMaterial: (id: string, body: { name: string; url: string }) =>
+    apiClient.post<InstituteSession>(`/api/institutes/me/sessions/${id}/materials`, body),
+  deleteInstituteSession: (id: string) =>
+    apiClient.delete<void>(`/api/institutes/me/sessions/${id}`),
+
+  listRepresentativeSessions: () =>
+    apiClient.get<InstituteSession[]>('/api/representatives/me/sessions'),
 
   listPublicTrainings: () => apiClient.get<Training[]>('/api/public/trainings'),
   getPublicTrainingSummary: () =>

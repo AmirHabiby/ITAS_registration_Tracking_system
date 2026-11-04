@@ -17,6 +17,7 @@ import { RepresentativeDashboardPage } from "../pages/representative/Representat
 import { RepresentativeTrainingsPage } from "../pages/representative/RepresentativeTrainingsPage";
 import { RepresentativeTrainingMaterialsPage } from "../pages/representative/RepresentativeTrainingMaterialsPage";
 import { RepresentativeRequestsPage } from "../pages/representative/RepresentativeRequestsPage";
+import { RepresentativeSessionsPage } from "../pages/representative/RepresentativeSessionsPage";
 import { RepresentativeResultsPage } from "../pages/representative/RepresentativeResultsPage";
 import { RepresentativeAssessmentsPage } from "../pages/representative/RepresentativeAssessmentsPage";
 import { RepresentativeAssessmentAttemptPage } from "../pages/representative/RepresentativeAssessmentAttemptPage";
@@ -185,6 +186,18 @@ export function AppRoutes() {
             <RoleGate roles={["REPRESENTATIVE", "SYSTEM_ADMIN"]}>
               <RoleLayout>
                 <RepresentativeRequestsPage />
+              </RoleLayout>
+            </RoleGate>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/representative/sessions"
+        element={
+          <ProtectedRoute>
+            <RoleGate roles={["REPRESENTATIVE", "SYSTEM_ADMIN"]}>
+              <RoleLayout>
+                <RepresentativeSessionsPage />
               </RoleLayout>
             </RoleGate>
           </ProtectedRoute>
