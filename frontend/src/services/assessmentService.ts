@@ -95,7 +95,7 @@ export type CandidateAttempt = {
   assessmentId: string;
   assessmentTitle: string;
   assessmentVersion: number;
-  status: "IN_PROGRESS" | "SUBMITTED" | "EXPIRED" | string;
+  status: "IN_PROGRESS" | "SUBMITTED" | "EXPIRED" | "DISQUALIFIED" | string;
   startedAt: string;
   deadlineAt: string;
   submittedAt: string | null;
@@ -309,9 +309,10 @@ export const assessmentService = {
       `${representativeBase}/online-assessment-attempts/${attemptId}/answers/${questionId}`,
       body,
     ),
-  submitAttempt: (attemptId: string) =>
+  submitAttempt: (attemptId: string, body?: { disqualified?: boolean }) =>
     apiClient.post<CandidateAttempt>(
       `${representativeBase}/online-assessment-attempts/${attemptId}/submit`,
+      body,
     ),
   getReleasedResult: (attemptId: string) =>
     apiClient.get<AssessmentResult>(
@@ -343,10 +344,10 @@ export const assessmentService = {
       body,
       publicTraineeHeaders(),
     ),
-  submitPublicAttempt: (attemptId: string) =>
+  submitPublicAttempt: (attemptId: string, body?: { disqualified?: boolean }) =>
     apiClient.post<CandidateAttempt>(
       `/api/public/trainings/assessment-attempts/${attemptId}/submit`,
-      null,
+      body ?? null,
       publicTraineeHeaders(),
     ),
   getPublicReleasedResult: (attemptId: string) =>

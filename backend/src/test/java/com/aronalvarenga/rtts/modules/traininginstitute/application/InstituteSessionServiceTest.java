@@ -12,12 +12,20 @@ import static org.mockito.Mockito.when;
 
 import com.aronalvarenga.rtts.modules.institutes.domain.TrainingInstitute;
 import com.aronalvarenga.rtts.modules.institutes.domain.TrainingInstituteRepository;
+import com.aronalvarenga.rtts.modules.representatives.domain.Representative;
+import com.aronalvarenga.rtts.modules.representatives.domain.RepresentativeRepository;
 import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSession;
 import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSessionMaterial;
 import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSessionMaterialRepository;
+import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSessionPracticeQuestionRepository;
+import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSessionPracticeSubmission;
+import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSessionPracticeSubmissionRepository;
 import com.aronalvarenga.rtts.modules.traininginstitute.domain.InstituteSessionRepository;
+import com.aronalvarenga.rtts.modules.traininginstitute.application.GeminiQuestionGenerationService;
 import com.aronalvarenga.rtts.modules.traininginstitute.web.AttachMaterialRequest;
 import com.aronalvarenga.rtts.modules.traininginstitute.web.CreateInstituteSessionRequest;
+import com.aronalvarenga.rtts.modules.traininginstitute.web.PracticeQuestionReportDto;
+import com.aronalvarenga.rtts.modules.traininginstitute.web.SubmitPracticeQuestionsRequest;
 import com.aronalvarenga.rtts.modules.traininginstitute.web.UpdateMilestoneRequest;
 import com.aronalvarenga.rtts.modules.trainings.domain.Training;
 import com.aronalvarenga.rtts.modules.trainings.domain.TrainingRepository;
@@ -46,6 +54,14 @@ class InstituteSessionServiceTest {
     private TrainingRepository trainingRepository;
     @Mock
     private TrainingInstituteRepository trainingInstituteRepository;
+    @Mock
+    private InstituteSessionPracticeQuestionRepository practiceQuestionRepository;
+    @Mock
+    private InstituteSessionPracticeSubmissionRepository practiceSubmissionRepository;
+    @Mock
+    private RepresentativeRepository representativeRepository;
+    @Mock
+    private GeminiQuestionGenerationService geminiService;
 
     @InjectMocks
     private InstituteSessionService service;
@@ -305,5 +321,72 @@ class InstituteSessionServiceTest {
         service.deleteSession(userId, sessionId);
 
         verify(instituteSessionRepository).delete(session);
+    }
+
+    @Test
+    void recordPracticeSubmissionCalculatesScoreAndSaves() {
+        UUID sessionId = UUID.randomUUID();
+        UUID repId = UUID.randomUUID();
+        InstituteSession session = org.mockito.Mockito.mock(InstituteSession.class);
+        Training training = org.mockito.Mockito.mock(Training.class);
+        Representative rep = org.mockito.Mockito.mock(Representative.class);
+
+        when(instituteSessionRepository.findById(sessionId)).thenReturn(Optional.of(session));
+        when(representativeRepository.findById(repId)).thenReturn(Optional.of(rep));
+        when(practiceSubmissionRepository.findBySessionIdAndRepresentativeId(sessionId, repId)).thenReturn(Optional.empty());
+        when(session.getTraining()).thenReturn(training);
+        when(rep.getFullName()).thenReturn("John Doe");
+        when(rep.getEmail()).thenReturn("john@example.com");
+        when(session.getTitle()).thenReturn("Session 1");
+        when(training.getTitle()).thenReturn("Compliance 101");
+        when(practiceSubmissionRepository.save(any(InstituteSessionPracticeSubmission.class))).thenAnswer(i -> i.getArgument(0));
+
+        SubmitPracticeQuestionsRequest req = new SubmitPracticeQuestionsRequest(java.util.Map.of("1", "A"), 4, 5);
+        PracticeQuestionReportDto report = service.recordPracticeSubmission(sessionId, repId, req);
+
+        assertNotNull(report);
+        assertEquals("John Doe", report.userName());
+        assertEquals("Compliance 101", report.training());
+        assertEquals(4, report.score());
+        assertEquals(5, report.totalQuestions());
+        assertEquals(80, report.scorePercent());
+        assertEquals("EXCELLENT", report.status());
+        verify(practiceSubmissionRepository).save(any(InstituteSessionPracticeSubmission.class));
+    }
+
+    @Test
+    void getInstitutePracticeReportsReturnsAllSubmissions() {
+        when(trainingInstituteRepository.findByUserId(userId)).thenReturn(Optional.of(instituteProfile));
+        UUID sessionId = UUID.randomUUID();
+        InstituteSession session = org.mockito.Mockito.mock(InstituteSession.class);
+        Training training = org.mockito.Mockito.mock(Training.class);
+        Representative rep = org.mockito.Mockito.mock(Representative.class);
+
+        when(session.getId()).thenReturn(sessionId);
+        when(session.getTitle()).thenReturn("Session 1");
+        when(session.getTraining()).thenReturn(training);
+        when(training.getTitle()).thenReturn("Compliance 101");
+        when(rep.getFullName()).thenReturn("Alice Smith");
+        when(rep.getEmail()).thenReturn("alice@example.com");
+
+        when(instituteSessionRepository.findAllByInstituteProfileId(instituteProfileId)).thenReturn(List.of(session));
+
+        InstituteSessionPracticeSubmission sub = new InstituteSessionPracticeSubmission(
+            session,
+            training,
+            rep,
+            5,
+            5,
+            100,
+            java.time.Instant.now()
+        );
+        when(practiceSubmissionRepository.findBySessionIdInOrderBySubmittedAtDesc(List.of(sessionId)))
+            .thenReturn(List.of(sub));
+
+        List<PracticeQuestionReportDto> reports = service.getInstitutePracticeReports(userId);
+        assertEquals(1, reports.size());
+        assertEquals("Alice Smith", reports.get(0).userName());
+        assertEquals("Compliance 101", reports.get(0).training());
+        assertEquals(100, reports.get(0).scorePercent());
     }
 }

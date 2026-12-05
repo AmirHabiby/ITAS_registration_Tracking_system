@@ -1,230 +1,175 @@
-import { Button, Form, Input, message } from "antd";
+import {
+  ArrowRightOutlined,
+  GlobalOutlined,
+  LockOutlined,
+  SafetyCertificateOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
+import { Alert, Button, Form, Input, Modal, Typography, message } from "antd";
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import logo from "../assets/logo_no_bg.png";
+import loginBgVideo from "../assets/rttslogin.mp4";
 
 export function LoginPage() {
   const { login, user } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [forgotModalOpen, setForgotModalOpen] = useState(false);
 
   if (user) {
     return <Navigate to="/" replace />;
   }
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-        background: "#ffffff",
-      }}
-    >
-      <style>{`
-        .login-container {
-          width: 100%;
-          max-width: 420px;
-        }
+    <div className="itas-login-shell">
+      <video
+        className="itas-login-bg-video"
+        src={loginBgVideo}
+        autoPlay
+        loop
+        muted
+        playsInline
+        aria-hidden="true"
+      />
+      <div className="itas-login-bg-scrim" aria-hidden="true" />
 
-        .login-logo {
-          text-align: center;
-          margin-bottom: 48px;
-        }
+      <main className="itas-login-workspace">
+        <div className="itas-login-card">
+          <div className="itas-login-card-logo">
+            <img src={logo} alt="Ministry of Revenues" />
+          </div>
 
-        .login-logo img {
-          height: 130px;
-          width: auto;
-        }
+          <div className="itas-login-card-header">
+            <h2 className="itas-login-card-title">Welcome</h2>
+            <p className="itas-login-card-subtitle">
+              Sign in with your ITAS credentials to continue to your dashboard.
+            </p>
+          </div>
 
-        .login-form-wrapper {
-          display: flex;
-          flex-direction: column;
-          gap: 24px;
-        }
-
-        .login-form-item {
-          margin-bottom: 0;
-        }
-
-        .login-input-field {
-          position: relative;
-          background-color: #fff !important;
-          border: 1px solid #ccc !important;
-          border-radius: 8px !important;
-          padding: 0 16px !important;
-          height: 48px !important;
-          color: #1a1a1a !important;
-          font-size: 14px !important;
-          transition: all 0.3s ease !important;
-        }
-
-        .login-input-field:hover,
-        .login-input-field:focus,
-        .login-input-field:focus-within {
-          border-color: #0e79bf !important;
-        }
-
-        .login-input-field input {
-          background-color: transparent !important;
-          color: #1a1a1a !important;
-          font-size: 14px !important;
-          border: none !important;
-          padding: 0 !important;
-          height: 100% !important;
-        }
-
-        .login-input-field::placeholder,
-        .login-input-field input::placeholder {
-          color: #999 !important;
-        }
-
-        .ant-input-password-icon {
-          color: #999 !important;
-        }
-
-        .login-submit-btn {
-          background-color: #0e79bf !important;
-          border: none !important;
-          color: #fff !important;
-          font-size: 16px !important;
-          font-weight: 600 !important;
-          height: 48px !important;
-          border-radius: 8px !important;
-          transition: all 0.3s ease !important;
-          margin-top: 8px;
-        }
-
-        .login-submit-btn:hover {
-          background-color: #0a5a8f !important;
-          color: #fff !important;
-        }
-
-        .login-submit-btn:active {
-          background-color: #084570 !important;
-        }
-
-        .login-footer-text {
-          text-align: center;
-          color: #999;
-          font-size: 12px;
-          margin-top: 24px;
-          line-height: 1.6;
-        }
-
-        .login-footer-text a {
-          color: #0e79bf;
-          text-decoration: underline;
-          cursor: pointer;
-        }
-
-        .login-footer-text a:hover {
-          color: #0a5a8f;
-        }
-
-        .login-links {
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          margin-top: 16px;
-          font-size: 12px;
-        }
-
-        .login-links a {
-          color: #0e79bf;
-          text-decoration: underline;
-          cursor: pointer;
-        }
-
-        .login-links a:hover {
-          color: #0a5a8f;
-        }
-
-        .login-guest-link {
-          text-align: center;
-          margin-top: 24px;
-          font-size: 12px;
-        }
-
-        .login-guest-link a {
-          color: #999;
-          text-decoration: none;
-        }
-
-        .login-guest-link a:hover {
-          color: #bbb;
-        }
-      `}</style>
-
-      <div className="login-container">
-        <div className="login-logo">
-          <img src={logo} alt="Ministry of Revenues" />
-        </div>
-
-        <Form
-          className="login-form-wrapper"
-          layout="vertical"
-          requiredMark={false}
-          onFinish={async (values) => {
-            setLoading(true);
-            try {
-              await login(values.username, values.password);
-              message.success("Logged in");
-              void navigate("/");
-            } catch {
-              message.error("Login failed");
-            } finally {
-              setLoading(false);
-            }
-          }}
-        >
-          <Form.Item
-            name="username"
-            className="login-form-item"
-            rules={[{ required: true, message: "Please enter your username" }]}
-          >
-            <Input
-              placeholder="Username / Email"
-              className="login-input-field"
+          {loginError && (
+            <Alert
+              type="error"
+              showIcon
+              message={loginError}
+              className="itas-login-error"
+              closable
+              onClose={() => setLoginError(null)}
             />
-          </Form.Item>
+          )}
 
-          <Form.Item
-            name="password"
-            className="login-form-item"
-            rules={[{ required: true, message: "Please enter your password" }]}
+          <Form
+            className="itas-login-form"
+            layout="vertical"
+            requiredMark={false}
+            onFinish={async (values) => {
+              setLoading(true);
+              setLoginError(null);
+              try {
+                await login(values.username, values.password);
+                message.success("Signed in successfully");
+                void navigate("/");
+              } catch {
+                setLoginError("Invalid username or password. Please check your credentials and try again.");
+                message.error("Login failed");
+              } finally {
+                setLoading(false);
+              }
+            }}
           >
-            <Input.Password
-              placeholder="Password"
-              className="login-input-field"
-            />
-          </Form.Item>
+            <Form.Item
+              name="username"
+              label="Username or Email"
+              rules={[{ required: true, message: "Please enter your username or email" }]}
+            >
+              <Input
+                prefix={<UserOutlined />}
+                placeholder="Enter your username or email"
+                autoComplete="username"
+                className="itas-login-input"
+              />
+            </Form.Item>
 
-          <Button
-            type="primary"
-            htmlType="submit"
-            loading={loading}
-            block
-            className="login-submit-btn"
-          >
-            {loading ? "Signing in..." : "Sign in"}
-          </Button>
-        </Form>
+            <Form.Item
+              name="password"
+              label="Password"
+              rules={[{ required: true, message: "Please enter your password" }]}
+            >
+              <Input.Password
+                prefix={<LockOutlined />}
+                placeholder="Enter your password"
+                autoComplete="current-password"
+                className="itas-login-input"
+              />
+            </Form.Item>
 
-        <div className="login-links">
-          <Link to="/" style={{ color: "#0e79bf", textDecoration: "underline", cursor: "pointer" }}>
-            Forgot password?
-          </Link>
+            <div className="itas-login-meta-row">
+              <span className="itas-login-security-note">
+                <SafetyCertificateOutlined style={{ color: "#0e79bf" }} />
+                Role-based session
+              </span>
+              <Button
+                type="link"
+                className="itas-login-forgot-btn"
+                onClick={() => setForgotModalOpen(true)}
+              >
+                Forgot password?
+              </Button>
+            </div>
+
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={loading}
+              block
+              className="itas-login-submit"
+              icon={!loading ? <ArrowRightOutlined /> : undefined}
+              iconPosition="end"
+            >
+              {loading ? "Signing in..." : "Sign in"}
+            </Button>
+          </Form>
+
+          <div className="itas-login-divider">Open training portals</div>
+
+          <div className="itas-login-portal-links">
+            <Link to="/public/trainings" className="itas-login-portal-link">
+              <GlobalOutlined />
+              <span>Public trainings</span>
+            </Link>
+            <Link to="/staff/trainings" className="itas-login-portal-link">
+              <TeamOutlined />
+              <span>Staff trainings</span>
+            </Link>
+          </div>
         </div>
 
-        <div className="login-footer-text">
-          Or view <Link to="/public/trainings">public</Link> or <Link to="/staff/trainings">staff</Link> trainings
+        <div className="itas-login-workspace-footer">
+          ITAS RTTS &bull; Ministry of Revenues &bull; Authorized Access Only
         </div>
-      </div>
+      </main>
+
+      <Modal
+        title="Password Assistance"
+        open={forgotModalOpen}
+        onCancel={() => setForgotModalOpen(false)}
+        footer={[
+          <Button key="close" type="primary" onClick={() => setForgotModalOpen(false)}>
+            Got it
+          </Button>,
+        ]}
+      >
+        <Typography.Paragraph style={{ marginBottom: 8 }}>
+          Self-service password resets are disabled for security.
+        </Typography.Paragraph>
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+          Please contact your ITAS System Administrator, Delegator, or Firm Administrator to
+          reset your account password.
+        </Typography.Paragraph>
+      </Modal>
     </div>
   );
 }

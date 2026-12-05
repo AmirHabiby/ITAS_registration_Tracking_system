@@ -11,6 +11,12 @@ import {
   Typography,
   message,
 } from "antd";
+import {
+  FullscreenOutlined,
+  LockOutlined,
+  SafetyCertificateOutlined,
+  WarningOutlined,
+} from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -69,6 +75,27 @@ export function RepresentativeAssessmentAttemptPage() {
   const submittingRef = useRef(false);
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Security & Lockdown State
+  const [isFullscreen, setIsFullscreen] = useState(() => {
+    if (typeof document === "undefined") return false;
+    return Boolean(
+      document.fullscreenElement ||
+      (document as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement ||
+      (document as unknown as { mozFullScreenElement?: Element }).mozFullScreenElement ||
+      (document as unknown as { msFullscreenElement?: Element }).msFullscreenElement
+    );
+  });
+  const MAX_FULLSCREEN_EXITS = 3;
+  const [fullscreenExitCount, setFullscreenExitCount] = useState(0);
+  const fullscreenExitCountRef = useRef(0);
+  const [focusLossCount, setFocusLossCount] = useState(0);
+
+  const remaining = Math.max(0, secondsAtSync.current - Math.floor((now - syncAt.current) / 1000));
+  const isActive = Boolean(attempt && attempt.status === "IN_PROGRESS" && remaining > 0);
+  const isActiveRef = useRef(false);
+  isActiveRef.current = isActive;
+  const submitAttemptRef = useRef<(disqualified?: boolean) => Promise<void>>(async () => {});
 
   const syncTimer = useCallback((updated: CandidateAttempt) => {
     syncAt.current = Date.now();
@@ -169,6 +196,229 @@ export function RepresentativeAssessmentAttemptPage() {
     if (failed) throw failed.reason;
   }, [persistAnswer]);
 
+  // Full Screen Handlers
+  const enterFullscreen = useCallback(async () => {
+    try {
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void>;
+        mozRequestFullScreen?: () => Promise<void>;
+        msRequestFullscreen?: () => Promise<void>;
+      };
+      if (docEl.requestFullscreen) {
+        await docEl.requestFullscreen();
+      } else if (docEl.webkitRequestFullscreen) {
+        await docEl.webkitRequestFullscreen();
+      } else if (docEl.mozRequestFullScreen) {
+        await docEl.mozRequestFullScreen();
+      } else if (docEl.msRequestFullscreen) {
+        await docEl.msRequestFullscreen();
+      }
+      setIsFullscreen(true);
+    } catch (err) {
+      console.warn("Fullscreen request error:", err);
+      message.error("Unable to enter Full Screen automatically. Please ensure Full Screen is allowed in your browser.");
+    }
+  }, []);
+
+  const exitFullscreenSafely = useCallback(() => {
+    if (typeof document === "undefined") return;
+    const doc = document as Document & {
+      webkitExitFullscreen?: () => Promise<void>;
+      mozCancelFullScreen?: () => Promise<void>;
+      msExitFullscreen?: () => Promise<void>;
+    };
+    const currentFs = doc.fullscreenElement ||
+      (doc as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement ||
+      (doc as unknown as { mozFullScreenElement?: Element }).mozFullScreenElement ||
+      (doc as unknown as { msFullscreenElement?: Element }).msFullscreenElement;
+    if (currentFs) {
+      if (doc.exitFullscreen) {
+        doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen().catch(() => {});
+      } else if (doc.mozCancelFullScreen) {
+        doc.mozCancelFullScreen().catch(() => {});
+      } else if (doc.msExitFullscreen) {
+        doc.msExitFullscreen().catch(() => {});
+      }
+    }
+  }, []);
+
+  // Listen to Fullscreen Change events
+  useEffect(() => {
+    const checkIsFullscreen = () => {
+      return Boolean(
+        document.fullscreenElement ||
+        (document as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement ||
+        (document as unknown as { mozFullScreenElement?: Element }).mozFullScreenElement ||
+        (document as unknown as { msFullscreenElement?: Element }).msFullscreenElement
+      );
+    };
+
+    const handleFullscreenChange = () => {
+      const isNowFs = checkIsFullscreen();
+      setIsFullscreen(isNowFs);
+      if (!isNowFs && isActiveRef.current) {
+        const nextCount = fullscreenExitCountRef.current + 1;
+        fullscreenExitCountRef.current = nextCount;
+        setFullscreenExitCount(nextCount);
+        if (nextCount > MAX_FULLSCREEN_EXITS) {
+          message.error({
+            content: "Full screen exited more than 3 times. Auto-submitting your assessment as disqualified.",
+            key: "fs-warning",
+            duration: 5,
+          });
+          void submitAttemptRef.current(true);
+        } else {
+          message.warning({
+            content: `Warning: Full Screen mode was exited (${nextCount}/${MAX_FULLSCREEN_EXITS})! Exiting more than ${MAX_FULLSCREEN_EXITS} times will auto-submit your exam as disqualified.`,
+            key: "fs-warning",
+            duration: 4,
+          });
+        }
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+    document.addEventListener("mozfullscreenchange", handleFullscreenChange);
+    document.addEventListener("MSFullscreenChange", handleFullscreenChange);
+
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("webkitfullscreenchange", handleFullscreenChange);
+      document.removeEventListener("mozfullscreenchange", handleFullscreenChange);
+      document.removeEventListener("MSFullscreenChange", handleFullscreenChange);
+    };
+  }, []);
+
+  // Exit fullscreen on component unmount
+  useEffect(() => {
+    return () => {
+      exitFullscreenSafely();
+    };
+  }, [exitFullscreenSafely]);
+
+  // Exit fullscreen if attempt becomes non-active (expired or submitted)
+  useEffect(() => {
+    if (!isActive && isFullscreen) {
+      exitFullscreenSafely();
+    }
+  }, [isActive, isFullscreen, exitFullscreenSafely]);
+
+  // Clipboard, Context Menu, Keyboard Shortcuts, and Tab-Focus Lockdown
+  useEffect(() => {
+    if (!isActive) return;
+
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      message.warning({
+        content: "Right-click context menu is locked during the examination.",
+        key: "ctx-menu-warn",
+        duration: 3,
+      });
+    };
+
+    const handleCopy = (e: ClipboardEvent) => {
+      e.preventDefault();
+      message.warning({
+        content: "Copying exam content is disabled.",
+        key: "copy-warn",
+        duration: 3,
+      });
+    };
+
+    const handleCut = (e: ClipboardEvent) => {
+      e.preventDefault();
+      message.warning({
+        content: "Cut operation is disabled during the examination.",
+        key: "cut-warn",
+        duration: 3,
+      });
+    };
+
+    const handlePaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+      message.warning({
+        content: "Pasting external content is disabled during the examination.",
+        key: "paste-warn",
+        duration: 3,
+      });
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      // Block F12 (DevTools)
+      if (e.key === "F12") {
+        e.preventDefault();
+        e.stopPropagation();
+        message.warning({ content: "Developer tools are disabled during the examination.", key: "kb-warn" });
+        return;
+      }
+
+      // Block Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C (DevTools / Inspect)
+      if (isCtrlOrCmd && e.shiftKey && (key === "i" || key === "j" || key === "c")) {
+        e.preventDefault();
+        e.stopPropagation();
+        message.warning({ content: "Inspection tools are disabled during the examination.", key: "kb-warn" });
+        return;
+      }
+
+      // Block Ctrl+U (view source), Ctrl+P (print), Ctrl+S (save page)
+      if (isCtrlOrCmd && (key === "u" || key === "p" || key === "s")) {
+        e.preventDefault();
+        e.stopPropagation();
+        message.warning({ content: "Browser shortcuts are disabled during the examination.", key: "kb-warn" });
+        return;
+      }
+
+      // Block Ctrl+C (copy), Ctrl+X (cut), Ctrl+V (paste)
+      if (isCtrlOrCmd && (key === "c" || key === "x" || key === "v")) {
+        e.preventDefault();
+        e.stopPropagation();
+        message.warning({ content: "Clipboard shortcuts are disabled during the examination.", key: "kb-warn" });
+        return;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden" && isActiveRef.current) {
+        setFocusLossCount((prev) => prev + 1);
+        message.warning({
+          content: "Warning: Leaving the exam tab is recorded.",
+          key: "focus-loss-warn",
+          duration: 4,
+        });
+      }
+    };
+
+    const handleWindowBlur = () => {
+      if (isActiveRef.current) {
+        setFocusLossCount((prev) => prev + 1);
+      }
+    };
+
+    window.addEventListener("contextmenu", handleContextMenu, { capture: true });
+    window.addEventListener("copy", handleCopy, { capture: true });
+    window.addEventListener("cut", handleCut, { capture: true });
+    window.addEventListener("paste", handlePaste, { capture: true });
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("blur", handleWindowBlur);
+
+    return () => {
+      window.removeEventListener("contextmenu", handleContextMenu, { capture: true });
+      window.removeEventListener("copy", handleCopy, { capture: true });
+      window.removeEventListener("cut", handleCut, { capture: true });
+      window.removeEventListener("paste", handlePaste, { capture: true });
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
+  }, [isActive]);
+
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
@@ -190,27 +440,32 @@ export function RepresentativeAssessmentAttemptPage() {
 
   useEffect(() => {
     if (!attempt || attempt.status !== "IN_PROGRESS") return;
-    const remaining = Math.max(0, secondsAtSync.current - Math.floor((now - syncAt.current) / 1000));
     if (remaining === 0 && !expirySyncing.current) {
       expirySyncing.current = true;
       void loadAttempt().finally(() => { expirySyncing.current = false; });
     }
-  }, [attempt?.status, now, loadAttempt]);
+  }, [attempt?.status, remaining, loadAttempt]);
 
-  async function submitAttempt() {
+  async function submitAttempt(disqualified = false) {
     if (!attemptId || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
       await flushPendingSaves();
+      const body = disqualified ? { disqualified: true } : undefined;
       const result = publicCourse
-        ? await assessmentService.submitPublicAttempt(attemptId)
-        : await assessmentService.submitAttempt(attemptId);
+        ? await assessmentService.submitPublicAttempt(attemptId, body)
+        : await assessmentService.submitAttempt(attemptId, body);
+      exitFullscreenSafely();
       syncTimer(result.data);
       setAttempt(result.data);
       setReleasedResult(null);
       setSubmitModalOpen(false);
-      message.success(result.data.status === "EXPIRED" ? "The deadline passed. Your attempt is closed." : "Assessment submitted.");
+      if (result.data.status === "DISQUALIFIED") {
+        message.error("Assessment auto-submitted as disqualified due to exceeding the full screen exit limit.");
+      } else {
+        message.success(result.data.status === "EXPIRED" ? "The deadline passed. Your attempt is closed." : "Assessment submitted.");
+      }
     } catch (submitError) {
       setError(getErrorMessage(submitError, "Unable to submit. Your saved answers remain available; please retry."));
       try {
@@ -218,7 +473,10 @@ export function RepresentativeAssessmentAttemptPage() {
           ? await assessmentService.resumePublicAttempt(attemptId)
           : await assessmentService.resumeAttempt(attemptId);
         syncTimer(latest.data);
-        if (latest.data.status !== "IN_PROGRESS") setAttempt(latest.data);
+        if (latest.data.status !== "IN_PROGRESS") {
+          exitFullscreenSafely();
+          setAttempt(latest.data);
+        }
       } catch {
         setError(getErrorMessage(submitError, "Unable to confirm attempt status. Refresh to safely resume."));
       }
@@ -227,30 +485,39 @@ export function RepresentativeAssessmentAttemptPage() {
       setSubmitting(false);
     }
   }
+  submitAttemptRef.current = submitAttempt;
 
   if (loading) return <Card loading />;
   if (!attempt) return <Alert type="error" showIcon message={error ?? "Attempt unavailable."} action={<Button onClick={() => navigate(returnPath ?? fallbackPath)}>{returnPath ? "Back to course materials" : publicCourse ? "Back to public trainings" : "Back to assessments"}</Button>} />;
 
   const current = [...attempt.questions].sort((a, b) => a.displayOrder - b.displayOrder)[currentIndex];
-  const remaining = Math.max(0, secondsAtSync.current - Math.floor((now - syncAt.current) / 1000));
   const answeredCount = attempt.questions.filter((question) => {
     const answer = answers[question.id];
     return question.questionType === "MULTIPLE_CHOICE"
       ? Boolean(answer?.selectedOptionId)
       : Boolean(answer?.responseText?.trim());
   }).length;
-  const isActive = attempt.status === "IN_PROGRESS" && remaining > 0;
 
   if (attempt.status !== "IN_PROGRESS") {
     return (
       <Card title={attempt.assessmentTitle}>
         <Alert
           showIcon
-          type={attempt.status === "EXPIRED" ? "warning" : "success"}
-          message={attempt.status === "EXPIRED" ? "Time expired" : "Attempt submitted"}
-          description={attempt.status === "EXPIRED"
-            ? "The server closed this attempt at the deadline. Unanswered questions were left blank."
-            : "Your answers have been submitted and are immutable. The result will appear here after it is released."}
+          type={attempt.status === "DISQUALIFIED" ? "error" : attempt.status === "EXPIRED" ? "warning" : "success"}
+          message={
+            attempt.status === "DISQUALIFIED"
+              ? "Attempt disqualified"
+              : attempt.status === "EXPIRED"
+                ? "Time expired"
+                : "Attempt submitted"
+          }
+          description={
+            attempt.status === "DISQUALIFIED"
+              ? "Your assessment was automatically submitted and marked as disqualified because full screen mode was exited more than 3 times."
+              : attempt.status === "EXPIRED"
+                ? "The server closed this attempt at the deadline. Unanswered questions were left blank."
+                : "Your answers have been submitted and are immutable. The result will appear here after it is released."
+          }
         />
         {releasedResult && (
           <Alert
@@ -281,8 +548,38 @@ export function RepresentativeAssessmentAttemptPage() {
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       {error && <Alert type="error" showIcon message={error} closable onClose={() => setError(null)} />}
       <Card
-        title={<Space wrap><span>{attempt.assessmentTitle}</span><Tag color={remaining < 300 ? "red" : "blue"}>{formatCountdown(remaining)}</Tag></Space>}
-        extra={<Typography.Text>{answeredCount}/{attempt.questions.length} answered</Typography.Text>}
+        title={
+          <Space wrap>
+            <span>{attempt.assessmentTitle}</span>
+            <Tag color={remaining < 300 ? "red" : "blue"}>{formatCountdown(remaining)}</Tag>
+          </Space>
+        }
+        extra={
+          <Space wrap>
+            <Tag color="cyan" icon={<LockOutlined />}>
+              Secure Exam Mode
+            </Tag>
+            <Tag
+              color={isFullscreen ? "green" : "red"}
+              icon={isFullscreen ? <FullscreenOutlined /> : <WarningOutlined />}
+            >
+              {isFullscreen ? "Full Screen Active" : "Full Screen Required"}
+            </Tag>
+            {fullscreenExitCount > 0 && (
+              <Tag color="volcano" icon={<WarningOutlined />}>
+                Exits: {fullscreenExitCount}
+              </Tag>
+            )}
+            {focusLossCount > 0 && (
+              <Tag color="orange" icon={<WarningOutlined />}>
+                Focus Lost: {focusLossCount}
+              </Tag>
+            )}
+            <Typography.Text strong>
+              {answeredCount}/{attempt.questions.length} answered
+            </Typography.Text>
+          </Space>
+        }
       >
         <Typography.Paragraph type="secondary">
           Attempt {attempt.assessmentVersion} · Started {new Date(attempt.startedAt).toLocaleString()} · Deadline {new Date(attempt.deadlineAt).toLocaleString()}
@@ -291,7 +588,7 @@ export function RepresentativeAssessmentAttemptPage() {
         {!isActive && <Alert style={{ marginTop: 16 }} type="warning" showIcon message="Time has expired. Refreshing the server attempt status…" />}
       </Card>
 
-      <div className="assessment-exam-layout">
+      <div className="assessment-exam-layout exam-secure-mode">
         <Card title="Questions" className="assessment-question-nav">
           <Space wrap>
             {[...attempt.questions].sort((a, b) => a.displayOrder - b.displayOrder).map((question, index) => {
@@ -372,6 +669,70 @@ export function RepresentativeAssessmentAttemptPage() {
           </Button>
         </Space>
       </Card>
+
+      {/* Full Screen Mode Enforcement Gate */}
+      <Modal
+        open={isActive && !isFullscreen}
+        closable={false}
+        maskClosable={false}
+        keyboard={false}
+        centered
+        footer={null}
+        width={560}
+        title={
+          <Space>
+            <SafetyCertificateOutlined style={{ color: "#0e79bf", fontSize: 22 }} />
+            <Typography.Title level={4} style={{ margin: 0 }}>
+              {fullscreenExitCount > 0 ? "Full Screen Mode Exited" : "Secure Exam Mode Required"}
+            </Typography.Title>
+          </Space>
+        }
+      >
+        <div style={{ paddingTop: 12 }}>
+          {fullscreenExitCount > 0 ? (
+            <Alert
+              type="error"
+              showIcon
+              icon={<WarningOutlined />}
+              message={`Full Screen Exited (${fullscreenExitCount}/${MAX_FULLSCREEN_EXITS} warnings)`}
+              description="Leaving full screen or switching applications during an active exam is recorded for proctoring review. Exiting full screen more than 3 times will automatically submit your assessment as disqualified."
+              style={{ marginBottom: 20 }}
+            />
+          ) : (
+            <Alert
+              type="info"
+              showIcon
+              message="Full Screen Enforcement Active"
+              description="This assessment is conducted in a secure test environment. To protect academic integrity, Full Screen mode is mandatory, and clipboard operations and right-click menus are locked."
+              style={{ marginBottom: 20 }}
+            />
+          )}
+
+          <Typography.Paragraph type="secondary">
+            Security measures enforced during this examination:
+          </Typography.Paragraph>
+          <ul style={{ color: "#555", paddingLeft: 20, marginBottom: 24, lineHeight: "1.8" }}>
+            <li><strong>Full Screen:</strong> You must remain in full screen until submission.</li>
+            <li><strong>Clipboard Lock:</strong> Copy, cut, and paste operations are disabled.</li>
+            <li><strong>Context Menu Lock:</strong> Right-click and developer tools shortcuts are locked.</li>
+            <li><strong>Focus Telemetry:</strong> Leaving the tab or minimizing the window is recorded.</li>
+          </ul>
+
+          <div style={{ textAlign: "center", marginTop: 24 }}>
+            <Button
+              type="primary"
+              size="large"
+              icon={<FullscreenOutlined />}
+              onClick={enterFullscreen}
+              style={{ minWidth: 240, height: 46, fontSize: 16 }}
+            >
+              {fullscreenExitCount > 0 ? "Return to Full Screen" : "Enter Full Screen & Start Exam"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Review and Submit Confirmation Modal */}
       <Modal
         title="Review and submit?"
         open={submitModalOpen}
@@ -382,7 +743,7 @@ export function RepresentativeAssessmentAttemptPage() {
         closable={!submitting}
         maskClosable={!submitting}
         onCancel={() => setSubmitModalOpen(false)}
-        onOk={submitAttempt}
+        onOk={() => void submitAttempt()}
       >
         {error && <Alert style={{ marginBottom: 16 }} type="error" showIcon message={error} />}
         {attempt.questions.length - answeredCount} question(s) are unanswered. Submitted answers cannot be changed.

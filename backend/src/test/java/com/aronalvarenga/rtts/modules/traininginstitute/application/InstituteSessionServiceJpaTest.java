@@ -23,6 +23,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
 @DataJpaTest
 @TestPropertySource(properties = {
     "spring.flyway.enabled=false",
@@ -30,6 +32,9 @@ import org.springframework.test.context.TestPropertySource;
 })
 @Import(InstituteSessionService.class)
 class InstituteSessionServiceJpaTest {
+
+    @MockitoBean
+    private GeminiQuestionGenerationService geminiService;
 
     @Autowired
     private InstituteSessionService service;

@@ -225,6 +225,40 @@ export type SystemAnnouncement = {
   createdAt: string;
 };
 
+export type PracticeQuestion = {
+  id: string;
+  sessionId: string;
+  materialId?: string | null;
+  trainingId: string;
+  questionNumber: number;
+  questionText: string;
+  optionA: string;
+  optionB: string;
+  optionC: string;
+  optionD: string;
+  correctOption: "A" | "B" | "C" | "D" | string;
+  hint?: string | null;
+  explanation?: string | null;
+  published: boolean;
+};
+
+export type PracticeQuestionReportItem = {
+  id: string;
+  representativeId: string;
+  userName: string;
+  userEmail: string;
+  trainingId: string;
+  training: string;
+  sessionId: string;
+  session: string;
+  score: number;
+  totalQuestions: number;
+  scorePercent: number;
+  formattedScore: string;
+  submittedAt: string;
+  status: 'EXCELLENT' | 'PASSED' | 'NEEDS_IMPROVEMENT' | string;
+};
+
 const publicTraineeStorageKey = 'rtts.publicTraineeId';
 
 export function getPublicTraineeId() {
@@ -402,6 +436,29 @@ export const portalService = {
 
   listRepresentativeSessions: () =>
     apiClient.get<InstituteSession[]>('/api/representatives/me/sessions'),
+  generateInstituteSessionPracticeQuestions: (sessionId: string, materialId?: string, questionCount = 5) =>
+    apiClient.post<PracticeQuestion[]>(
+      `/api/institutes/me/sessions/${sessionId}/practice-questions/generate${materialId ? `?materialId=${encodeURIComponent(materialId)}` : ''}`,
+      { questionCount },
+    ),
+  listInstituteSessionPracticeQuestions: (sessionId: string) =>
+    apiClient.get<PracticeQuestion[]>(`/api/institutes/me/sessions/${sessionId}/practice-questions`),
+  publishInstituteSessionPracticeQuestions: (sessionId: string, questions?: PracticeQuestion[]) =>
+    apiClient.post<PracticeQuestion[]>(`/api/institutes/me/sessions/${sessionId}/practice-questions/publish`, {
+      questions: questions || [],
+    }),
+  listRepresentativeSessionPracticeQuestions: (sessionId: string) =>
+    apiClient.get<PracticeQuestion[]>(`/api/representatives/me/sessions/${sessionId}/practice-questions`),
+  listInstitutePracticeReports: () =>
+    apiClient.get<PracticeQuestionReportItem[]>('/api/institutes/me/sessions/practice-reports'),
+  submitRepresentativePracticeQuestions: (
+    sessionId: string,
+    body: { userAnswers: Record<string, string>; score: number; totalQuestions: number }
+  ) =>
+    apiClient.post<PracticeQuestionReportItem>(
+      `/api/representatives/me/sessions/${sessionId}/practice-questions/submit`,
+      body
+    ),
 
   listPublicTrainings: () => apiClient.get<Training[]>('/api/public/trainings'),
   getPublicTrainingSummary: () =>

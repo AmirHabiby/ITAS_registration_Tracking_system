@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -167,5 +168,42 @@ public class TrainingInstituteController {
     ) {
         UUID userId = getUserId(jwt);
         instituteSessionService.deleteSession(userId, id);
+    }
+
+    @PostMapping("/sessions/{id}/practice-questions/generate")
+    public List<PracticeQuestionDto> generatePracticeQuestions(
+        @PathVariable UUID id,
+        @RequestParam(required = false) UUID materialId,
+        @RequestBody(required = false) GeneratePracticeQuestionsRequest request,
+        @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID userId = getUserId(jwt);
+        int count = request != null ? request.resolvedQuestionCount() : 5;
+        return instituteSessionService.generatePracticeQuestions(userId, id, materialId, count);
+    }
+
+    @GetMapping("/sessions/{id}/practice-questions")
+    public List<PracticeQuestionDto> getPracticeQuestions(
+        @PathVariable UUID id,
+        @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID userId = getUserId(jwt);
+        return instituteSessionService.getPracticeQuestions(userId, id);
+    }
+
+    @PostMapping("/sessions/{id}/practice-questions/publish")
+    public List<PracticeQuestionDto> publishPracticeQuestions(
+        @PathVariable UUID id,
+        @RequestBody(required = false) PublishPracticeQuestionsRequest request,
+        @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID userId = getUserId(jwt);
+        return instituteSessionService.publishPracticeQuestions(userId, id, request);
+    }
+
+    @GetMapping("/sessions/practice-reports")
+    public List<PracticeQuestionReportDto> getPracticeReports(@AuthenticationPrincipal Jwt jwt) {
+        UUID userId = getUserId(jwt);
+        return instituteSessionService.getInstitutePracticeReports(userId);
     }
 }

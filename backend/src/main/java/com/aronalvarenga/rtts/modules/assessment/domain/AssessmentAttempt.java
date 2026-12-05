@@ -172,6 +172,17 @@ public class AssessmentAttempt extends AuditableEntity {
         this.submittedAt = submittedAt;
     }
 
+    public void disqualify(Instant submittedAt) {
+        if (status != AssessmentAttemptStatus.IN_PROGRESS) {
+            throw new IllegalStateException("Only an in-progress attempt can be disqualified");
+        }
+        if (submittedAt == null || submittedAt.isAfter(deadlineAt)) {
+            throw new IllegalArgumentException("Submission time is required");
+        }
+        this.status = AssessmentAttemptStatus.DISQUALIFIED;
+        this.submittedAt = submittedAt;
+    }
+
     public void expire(Instant expiredAt) {
         if (status != AssessmentAttemptStatus.IN_PROGRESS) {
             throw new IllegalStateException("Only an in-progress attempt can expire");
@@ -184,7 +195,9 @@ public class AssessmentAttempt extends AuditableEntity {
     }
 
     void attachResult(AssessmentResultRecord result) {
-        if ((status != AssessmentAttemptStatus.SUBMITTED && status != AssessmentAttemptStatus.EXPIRED)
+        if ((status != AssessmentAttemptStatus.SUBMITTED
+                && status != AssessmentAttemptStatus.EXPIRED
+                && status != AssessmentAttemptStatus.DISQUALIFIED)
             || result == null || result.getAttempt() != this) {
             throw new IllegalStateException("A result requires a closed attempt");
         }

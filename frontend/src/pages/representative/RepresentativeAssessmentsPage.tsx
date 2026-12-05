@@ -144,7 +144,7 @@ export function RepresentativeAssessmentsPage() {
               title: "Status",
               key: "status",
               render: (_: unknown, item: CandidateAttemptHistory) => {
-                const color = item.status === "IN_PROGRESS" ? "blue" : item.status === "SUBMITTED" ? "gold" : item.status === "EXPIRED" ? "default" : "green";
+                const color = item.status === "IN_PROGRESS" ? "blue" : item.status === "SUBMITTED" ? "gold" : item.status === "DISQUALIFIED" ? "red" : item.status === "EXPIRED" ? "default" : "green";
                 return <Tag color={color}>{item.status}{item.releasedResult ? " · RESULT RELEASED" : ""}</Tag>;
               },
             },

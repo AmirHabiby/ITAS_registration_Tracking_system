@@ -79,9 +79,11 @@ public class PublicAssessmentController {
     @Transactional
     public CandidateAttemptDto submit(
         @PathVariable UUID attemptId,
+        @RequestBody(required = false) SubmitAttemptRequest request,
         @RequestHeader(TRAINEE_HEADER) UUID publicTraineeId
     ) {
-        return attemptService.submitPublic(publicTraineeId, attemptId);
+        boolean disqualified = request != null && Boolean.TRUE.equals(request.disqualified());
+        return attemptService.submitPublic(publicTraineeId, attemptId, disqualified);
     }
 
     @GetMapping("/assessment-attempts/{attemptId}/result")

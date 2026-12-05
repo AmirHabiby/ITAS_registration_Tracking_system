@@ -274,13 +274,22 @@ public class AssessmentAttemptService {
 
     @Transactional
     public CandidateAttemptDto submitPublic(UUID publicTraineeId, UUID attemptId) {
+        return submitPublic(publicTraineeId, attemptId, false);
+    }
+
+    @Transactional
+    public CandidateAttemptDto submitPublic(UUID publicTraineeId, UUID attemptId, boolean disqualified) {
         AssessmentAttempt attempt = ownedPublicAttemptForUpdate(publicTraineeId, attemptId);
         Instant now = clock.instant();
         expireIfPastDeadline(attempt, now);
         if (attempt.getStatus() != AssessmentAttemptStatus.IN_PROGRESS) {
             return toDto(attempt, now);
         }
-        attempt.submit(now);
+        if (disqualified) {
+            attempt.disqualify(now);
+        } else {
+            attempt.submit(now);
+        }
         attemptRepository.save(attempt);
         recordObjectiveResult(attempt, now);
         return toDto(attempt, now);
@@ -413,13 +422,22 @@ public class AssessmentAttemptService {
 
     @Transactional
     public CandidateAttemptDto submit(UUID userId, UUID attemptId) {
+        return submit(userId, attemptId, false);
+    }
+
+    @Transactional
+    public CandidateAttemptDto submit(UUID userId, UUID attemptId, boolean disqualified) {
         AssessmentAttempt attempt = ownedAttemptForUpdate(userId, attemptId);
         Instant now = clock.instant();
         expireIfPastDeadline(attempt, now);
         if (attempt.getStatus() != AssessmentAttemptStatus.IN_PROGRESS) {
             return toDto(attempt, now);
         }
-        attempt.submit(now);
+        if (disqualified) {
+            attempt.disqualify(now);
+        } else {
+            attempt.submit(now);
+        }
         attemptRepository.save(attempt);
         recordObjectiveResult(attempt, now);
         return toDto(attempt, now);
@@ -602,12 +620,14 @@ public class AssessmentAttemptService {
         }
         BigDecimal percent = earnedPoints.multiply(new BigDecimal("100"))
             .divide(totalPoints, 2, RoundingMode.HALF_UP);
+        boolean passed = attempt.getStatus() != AssessmentAttemptStatus.DISQUALIFIED
+            && percent.compareTo(attempt.getAssessment().getPassingScore()) >= 0;
         resultRepository.save(new AssessmentResultRecord(
             attempt,
             earnedPoints,
             totalPoints,
             percent,
-            percent.compareTo(attempt.getAssessment().getPassingScore()) >= 0,
+            passed,
             evaluatedAt,
             objectiveQuestions.size() == questions.size()));
     }

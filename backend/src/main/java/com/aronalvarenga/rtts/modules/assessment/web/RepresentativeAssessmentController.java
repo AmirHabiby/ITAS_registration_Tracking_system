@@ -87,9 +87,11 @@ public class RepresentativeAssessmentController {
     @Transactional
     public CandidateAttemptDto submit(
         @PathVariable UUID attemptId,
+        @RequestBody(required = false) SubmitAttemptRequest request,
         @AuthenticationPrincipal Jwt jwt
     ) {
-        return attemptService.submit(actorId(jwt), attemptId);
+        boolean disqualified = request != null && Boolean.TRUE.equals(request.disqualified());
+        return attemptService.submit(actorId(jwt), attemptId, disqualified);
     }
 
     @GetMapping("/online-assessment-attempts/{attemptId}/result")

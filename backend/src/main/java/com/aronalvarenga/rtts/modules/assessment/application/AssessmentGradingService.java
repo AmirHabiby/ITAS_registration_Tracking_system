@@ -91,7 +91,10 @@ public class AssessmentGradingService {
         UserAccount grader = authorizeGrader(graderUserId);
         List<InstituteGradingQueueItemDto> queue = new ArrayList<>();
         for (AssessmentAttempt attempt : attemptRepository.findByStatusInOrderByStartedAtDesc(
-            List.of(AssessmentAttemptStatus.SUBMITTED, AssessmentAttemptStatus.EXPIRED))) {
+            List.of(
+                AssessmentAttemptStatus.SUBMITTED,
+                AssessmentAttemptStatus.EXPIRED,
+                AssessmentAttemptStatus.DISQUALIFIED))) {
             if (!ownsTraining(grader, attempt.getAssessment().getTraining().getId())) {
                 continue;
             }
@@ -129,7 +132,10 @@ public class AssessmentGradingService {
         UserAccount viewer = authorizeGrader(viewerUserId);
         List<InstituteCompletedAttemptDto> completed = new ArrayList<>();
         for (AssessmentAttempt attempt : attemptRepository.findByStatusInOrderByStartedAtDesc(
-            List.of(AssessmentAttemptStatus.SUBMITTED, AssessmentAttemptStatus.EXPIRED))) {
+            List.of(
+                AssessmentAttemptStatus.SUBMITTED,
+                AssessmentAttemptStatus.EXPIRED,
+                AssessmentAttemptStatus.DISQUALIFIED))) {
             if (!ownsTraining(viewer, attempt.getTrainingId())) {
                 continue;
             }
@@ -281,7 +287,8 @@ public class AssessmentGradingService {
         }
         BigDecimal percentage = awardedMarks.multiply(new BigDecimal("100"))
             .divide(maximumMarks, 2, RoundingMode.HALF_UP);
-        boolean passed = percentage.compareTo(attempt.getAssessment().getPassingScore()) >= 0;
+        boolean passed = attempt.getStatus() != AssessmentAttemptStatus.DISQUALIFIED
+            && percentage.compareTo(attempt.getAssessment().getPassingScore()) >= 0;
         AssessmentResultRecord finalResult = resultRepository.save(new AssessmentResultRecord(
             attempt,
             awardedMarks,
@@ -327,7 +334,8 @@ public class AssessmentGradingService {
     ) {
         if (attempt.getPublicTrainingEnrollment() != null
             || attempt.getAssessment().getWeekNumber() != null
-            || !result.isPassed()) {
+            || !result.isPassed()
+            || attempt.getStatus() == AssessmentAttemptStatus.DISQUALIFIED) {
             return;
         }
         var enrollment = attempt.getEnrollment();

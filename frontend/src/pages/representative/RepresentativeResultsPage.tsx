@@ -85,7 +85,7 @@ export function RepresentativeResultsPage() {
             { title: "Assessment", dataIndex: "assessmentTitle", key: "assessment" },
             { title: "Training", dataIndex: "trainingTitle", key: "training" },
             { title: "Attempt", dataIndex: "attemptNumber", key: "attempt" },
-            { title: "Status", dataIndex: "status", key: "status", render: (status: string) => <Tag>{status}</Tag> },
+            { title: "Status", dataIndex: "status", key: "status", render: (status: string) => <Tag color={status === "DISQUALIFIED" ? "red" : undefined}>{status}</Tag> },
             {
               title: "Result",
               key: "result",

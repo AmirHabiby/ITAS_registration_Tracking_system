@@ -10,6 +10,7 @@ import {
   LinkOutlined,
   ReloadOutlined,
   SearchOutlined,
+  ThunderboltOutlined,
   VideoCameraOutlined,
 } from "@ant-design/icons";
 import {
@@ -20,6 +21,7 @@ import {
   Col,
   Empty,
   Input,
+  Modal,
   Row,
   Select,
   Space,
@@ -28,15 +30,18 @@ import {
   Tag,
   Tooltip,
   Typography,
+  message,
 } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import instituteDefaultLogo from "../../assets/logo_no_bg.png";
+import { PracticeQuestionsView } from "../../components/PracticeQuestionsView";
 import {
   portalService,
   type InstituteSession,
   type InstituteSessionMaterial,
+  type PracticeQuestion,
 } from "../../services/portalService";
 
 /**
@@ -130,6 +135,81 @@ export function RepresentativeSessionsPage() {
 
   // Accordion state
   const [expandedSessionIds, setExpandedSessionIds] = useState<Record<string, boolean>>({});
+
+  // Practice Questions Modal State for Trainees
+  const [practiceModalVisible, setPracticeModalVisible] = useState(false);
+  const [activeSessionForQuestions, setActiveSessionForQuestions] = useState<InstituteSession | null>(null);
+  const [sessionQuestions, setSessionQuestions] = useState<PracticeQuestion[]>([]);
+  const [loadingQuestions, setLoadingQuestions] = useState(false);
+  const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
+  const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+
+  const getStoredSubmission = (sessionId: string) => {
+    try {
+      const raw = localStorage.getItem(`rtts.practice_submission.${sessionId}`);
+      if (raw) {
+        return JSON.parse(raw) as { answers: Record<string, string>; submittedAt: string };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  const openPracticeQuestions = async (session: InstituteSession) => {
+    setActiveSessionForQuestions(session);
+    setLoadingQuestions(true);
+    setPracticeModalVisible(true);
+
+    const stored = getStoredSubmission(session.id);
+    if (stored && stored.answers) {
+      setUserAnswers(stored.answers);
+      setIsSubmitted(true);
+    } else {
+      setUserAnswers({});
+      setIsSubmitted(false);
+    }
+
+    try {
+      const res = await portalService.listRepresentativeSessionPracticeQuestions(session.id);
+      setSessionQuestions(res.data || []);
+    } catch {
+      message.error("Could not load practice questions for this session.");
+      setSessionQuestions([]);
+    } finally {
+      setLoadingQuestions(false);
+    }
+  };
+
+  const totalQuestions = sessionQuestions.length;
+  const answeredCount = Object.keys(userAnswers).length;
+  const correctCount = useMemo(() => {
+    return sessionQuestions.filter((q) => {
+      const selected = userAnswers[q.id];
+      const correct = (q.correctOption || "A").trim().toUpperCase();
+      return selected && selected.toUpperCase() === correct;
+    }).length;
+  }, [sessionQuestions, userAnswers]);
+  const scorePercent = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+
+  const handleSubmitPractice = async () => {
+    if (!activeSessionForQuestions) return;
+    setIsSubmitted(true);
+    try {
+      localStorage.setItem(
+        `rtts.practice_submission.${activeSessionForQuestions.id}`,
+        JSON.stringify({ answers: userAnswers, submittedAt: new Date().toISOString() })
+      );
+      await portalService.submitRepresentativePracticeQuestions(activeSessionForQuestions.id, {
+        userAnswers,
+        score: correctCount,
+        totalQuestions,
+      });
+    } catch {
+      // ignore
+    }
+    message.success(`Submitted! You got ${correctCount} out of ${totalQuestions} questions right.`);
+  };
 
   const toggleAccordion = (sessionId: string) => {
     setExpandedSessionIds((prev) => ({
@@ -628,17 +708,49 @@ export function RepresentativeSessionsPage() {
 
                     {/* Attached Materials List */}
                     <div style={{ marginTop: 14, borderTop: "1px dashed #bae6fd", paddingTop: 12 }}>
-                      <span
+                      <div
                         style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: "#0f172a",
-                          display: "block",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
                           marginBottom: 8,
+                          flexWrap: "wrap",
+                          gap: 8,
                         }}
                       >
-                        Session Materials & Documents:
-                      </span>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: "#0f172a",
+                          }}
+                        >
+                          Session Materials & Documents:
+                        </span>
+                        <Button
+                          size="small"
+                          className="session-btn-practice-mcq"
+                          style={{
+                            backgroundColor: "#BE5103",
+                            borderColor: "#BE5103",
+                            color: "#ffffff",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            borderRadius: 6,
+                            height: 28,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openPracticeQuestions(session);
+                          }}
+                        >
+                          <ThunderboltOutlined style={{ fontSize: 12 }} />
+                          Practice Questions (MCQ)
+                        </Button>
+                      </div>
                       {session.materials && session.materials.length > 0 ? (
                         <Space direction="vertical" size={6} style={{ width: "100%" }}>
                           {session.materials.map((mat: InstituteSessionMaterial) => {
@@ -654,6 +766,8 @@ export function RepresentativeSessionsPage() {
                                   background: "#ffffff",
                                   borderRadius: 6,
                                   border: "1px solid #e0f2fe",
+                                  flexWrap: "wrap",
+                                  gap: 8,
                                 }}
                               >
                                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -662,21 +776,41 @@ export function RepresentativeSessionsPage() {
                                     {mat.name}
                                   </span>
                                 </span>
-                                <a
-                                  href={matUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{
-                                    fontSize: 12,
-                                    color: "#0284c7",
-                                    fontWeight: 600,
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 4,
-                                  }}
-                                >
-                                  Open Material <LinkOutlined />
-                                </a>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    style={{
+                                      color: "#BE5103",
+                                      fontWeight: 600,
+                                      fontSize: 12,
+                                      padding: "0 6px",
+                                      height: 26,
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 4,
+                                    }}
+                                    onClick={() => openPracticeQuestions(session)}
+                                  >
+                                    <ThunderboltOutlined style={{ fontSize: 11 }} />
+                                    Practice MCQ
+                                  </Button>
+                                  <a
+                                    href={matUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      fontSize: 12,
+                                      color: "#0284c7",
+                                      fontWeight: 600,
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 4,
+                                    }}
+                                  >
+                                    Open Material <LinkOutlined />
+                                  </a>
+                                </div>
                               </div>
                             );
                           })}
@@ -710,6 +844,194 @@ export function RepresentativeSessionsPage() {
           })}
         </div>
       )}
+
+      {/* Practice Questions Modal for Trainees */}
+      <Modal
+        title={
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                backgroundColor: "#fff7ed",
+                color: "#BE5103",
+                border: "1px solid #ffedd5",
+              }}
+            >
+              <ThunderboltOutlined style={{ fontSize: 16 }} />
+            </span>
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
+                Practice Questions (MCQ)
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 400, color: "#64748b" }}>
+                {activeSessionForQuestions?.title} • {activeSessionForQuestions?.trainingTitle}
+              </div>
+            </div>
+          </div>
+        }
+        open={practiceModalVisible}
+        onCancel={() => setPracticeModalVisible(false)}
+        width={740}
+        footer={[
+          <Button key="close" onClick={() => setPracticeModalVisible(false)} style={{ borderRadius: 8 }}>
+            Close
+          </Button>,
+          !isSubmitted && sessionQuestions.length > 0 ? (
+            <Button
+              key="submit"
+              type="primary"
+              disabled={answeredCount === 0}
+              style={{
+                backgroundColor: "#BE5103",
+                borderColor: "#BE5103",
+                fontWeight: 700,
+                borderRadius: 8,
+              }}
+              onClick={handleSubmitPractice}
+            >
+              Submit Answers ({answeredCount}/{totalQuestions})
+            </Button>
+          ) : null,
+        ]}
+      >
+        <div style={{ marginTop: 12 }}>
+          {loadingQuestions ? (
+            <div style={{ textAlign: "center", padding: "40px 20px" }}>
+              <Spin size="large" />
+              <div style={{ marginTop: 12, fontSize: 13, color: "#64748b" }}>
+                Loading session practice questions...
+              </div>
+            </div>
+          ) : sessionQuestions.length > 0 ? (
+            <div>
+              {/* Score Results Card: Shown only after submit */}
+              {isSubmitted ? (
+                <div
+                  style={{
+                    background:
+                      correctCount === totalQuestions
+                        ? "#f0fdf4"
+                        : scorePercent >= 70
+                        ? "#f0f9ff"
+                        : "#fff7ed",
+                    border: `1.5px solid ${
+                      correctCount === totalQuestions
+                        ? "#86efac"
+                        : scorePercent >= 70
+                        ? "#bae6fd"
+                        : "#fed7aa"
+                    }`,
+                    borderRadius: 12,
+                    padding: "16px 20px",
+                    marginBottom: 20,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 12,
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 18,
+                        fontWeight: 800,
+                        color:
+                          correctCount === totalQuestions
+                            ? "#15803d"
+                            : scorePercent >= 70
+                            ? "#0369a1"
+                            : "#c2410c",
+                      }}
+                    >
+                      You got {correctCount} out of {totalQuestions} right! ({scorePercent}%)
+                    </div>
+                    <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}>
+                      {correctCount === totalQuestions
+                        ? "Outstanding! You got all practice questions right."
+                        : scorePercent >= 70
+                        ? "Great job! You passed this session's practice exercise."
+                        : "Review the correct explanations below to prepare for your upcoming assessments."}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Tag
+                      color={correctCount === totalQuestions ? "green" : scorePercent >= 70 ? "blue" : "orange"}
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 700,
+                        padding: "4px 12px",
+                        borderRadius: 20,
+                      }}
+                    >
+                      {correctCount === totalQuestions
+                        ? "100% Score"
+                        : scorePercent >= 70
+                        ? "Passed"
+                        : "Review Needed"}
+                    </Tag>
+                    <Tag
+                      color="purple"
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        padding: "3px 10px",
+                        borderRadius: 14,
+                      }}
+                    >
+                      Single Attempt Completed
+                    </Tag>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    background: "#f0f9ff",
+                    border: "1px solid #bae6fd",
+                    borderRadius: 8,
+                    padding: "10px 14px",
+                    marginBottom: 16,
+                    fontSize: 13,
+                    color: "#0369a1",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                  }}
+                >
+                  <span>
+                    Select an answer for each question. Correct answers and explanations will be revealed after clicking <strong>Submit Answers</strong>.
+                  </span>
+                  <span style={{ fontWeight: 700, whiteSpace: "nowrap", color: "#0c4a6e" }}>
+                    Answered: {answeredCount} / {totalQuestions}
+                  </span>
+                </div>
+              )}
+
+              <div style={{ maxHeight: 480, overflowY: "auto", paddingRight: 6 }}>
+                <PracticeQuestionsView
+                  questions={sessionQuestions}
+                  editable={false}
+                  userAnswers={userAnswers}
+                  onSelectAnswer={(qId, opt) => setUserAnswers((prev) => ({ ...prev, [qId]: opt }))}
+                  isSubmitted={isSubmitted}
+                />
+              </div>
+            </div>
+          ) : (
+            <div style={{ textAlign: "center", padding: "40px 20px", color: "#64748b" }}>
+              <Empty description="No published practice questions available for this session yet." />
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

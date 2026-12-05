@@ -172,12 +172,9 @@ export function InstituteDashboardPage() {
       {/* Executive Hero Banner */}
       <div className="institute-dashboard-hero">
         <div className="institute-hero-left">
-          <Typography.Title level={2} className="institute-hero-title">
+          <Typography.Title level={2} className="institute-hero-title" style={{ margin: 0 }}>
             Training Institute Operations Center
           </Typography.Title>
-          <Typography.Text className="institute-hero-subtitle">
-            Real-time candidate telemetry, cohort progression, accreditation verification, and online session workflows.
-          </Typography.Text>
         </div>
         <div className="institute-hero-actions">
           <Link to="/institute/create-session">

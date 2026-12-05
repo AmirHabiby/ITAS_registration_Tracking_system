@@ -714,7 +714,7 @@ export function InstituteAssessmentsPage() {
                   { title: "Candidate", dataIndex: "representativeName", key: "candidate" },
                   { title: "Assessment", dataIndex: "assessmentTitle", key: "assessment" },
                   { title: "Attempt", dataIndex: "attemptNumber", key: "attemptNumber" },
-                  { title: "Attempt status", dataIndex: "attemptStatus", key: "attemptStatus", render: (value: string) => <Tag>{value}</Tag> },
+                  { title: "Attempt status", dataIndex: "attemptStatus", key: "attemptStatus", render: (value: string) => <Tag color={value === "DISQUALIFIED" ? "red" : undefined}>{value}</Tag> },
                   { title: "Grading", key: "progress", render: (_: unknown, item: GradingQueueItem) => `${item.gradedWrittenQuestionCount}/${item.writtenQuestionCount}` },
                   { title: "Submitted", dataIndex: "submittedAt", key: "submittedAt", render: (value: string | null) => value ? new Date(value).toLocaleString() : "Expired" },
                   { title: "Action", key: "action", render: (_: unknown, item: GradingQueueItem) => <Button type="primary" onClick={() => void openGrading(item)}>Review and grade</Button> },
@@ -739,7 +739,7 @@ export function InstituteAssessmentsPage() {
                   { title: "Candidate", dataIndex: "representativeName", key: "candidate" },
                   { title: "Assessment", dataIndex: "assessmentTitle", key: "assessment" },
                   { title: "Attempt", dataIndex: "attemptNumber", key: "attempt" },
-                  { title: "Status", dataIndex: "attemptStatus", key: "status", render: (value: string) => <Tag color={value === "SUBMITTED" ? "blue" : "default"}>{value}</Tag> },
+                  { title: "Status", dataIndex: "attemptStatus", key: "status", render: (value: string) => <Tag color={value === "SUBMITTED" ? "blue" : value === "DISQUALIFIED" ? "red" : "default"}>{value}</Tag> },
                   { title: "Score", key: "score", render: (_: unknown, item: CompletedAssessmentAttempt) => item.awardedMarks === null || item.maximumMarks === null ? "Pending written grading" : `${item.awardedMarks}/${item.maximumMarks} (${item.percentage}%)` },
                   {
                     title: "Result status",

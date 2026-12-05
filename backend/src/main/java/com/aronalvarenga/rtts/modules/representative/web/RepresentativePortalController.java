@@ -46,6 +46,7 @@ public class RepresentativePortalController {
     private final TrainingRequestRepository trainingRequestRepository;
     private final com.aronalvarenga.rtts.modules.enrollments.domain.EnrollmentRepository enrollmentRepository;
     private final InstituteSessionRepository instituteSessionRepository;
+    private final com.aronalvarenga.rtts.modules.traininginstitute.application.InstituteSessionService instituteSessionService;
 
     public RepresentativePortalController(
         TrainingService trainingService,
@@ -56,7 +57,8 @@ public class RepresentativePortalController {
         RepresentativeRepository representativeRepository,
         TrainingRequestRepository trainingRequestRepository,
         com.aronalvarenga.rtts.modules.enrollments.domain.EnrollmentRepository enrollmentRepository,
-        InstituteSessionRepository instituteSessionRepository
+        InstituteSessionRepository instituteSessionRepository,
+        com.aronalvarenga.rtts.modules.traininginstitute.application.InstituteSessionService instituteSessionService
     ) {
         this.trainingService = trainingService;
         this.representativeTrainingMaterialService = representativeTrainingMaterialService;
@@ -67,6 +69,7 @@ public class RepresentativePortalController {
         this.trainingRequestRepository = trainingRequestRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.instituteSessionRepository = instituteSessionRepository;
+        this.instituteSessionService = instituteSessionService;
     }
 
     @GetMapping("/trainings")
@@ -171,6 +174,25 @@ public class RepresentativePortalController {
             .stream()
             .map(InstituteSessionMapper::toDto)
             .toList();
+    }
+
+    @GetMapping("/sessions/{id}/practice-questions")
+    public List<com.aronalvarenga.rtts.modules.traininginstitute.web.PracticeQuestionDto> sessionPracticeQuestions(
+        @PathVariable UUID id,
+        @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID representativeId = getRepresentativeId(jwt);
+        return instituteSessionService.getPublishedPracticeQuestions(id);
+    }
+
+    @PostMapping("/sessions/{id}/practice-questions/submit")
+    public com.aronalvarenga.rtts.modules.traininginstitute.web.PracticeQuestionReportDto submitPracticeQuestions(
+        @PathVariable UUID id,
+        @Valid @RequestBody com.aronalvarenga.rtts.modules.traininginstitute.web.SubmitPracticeQuestionsRequest request,
+        @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID representativeId = getRepresentativeId(jwt);
+        return instituteSessionService.recordPracticeSubmission(id, representativeId, request);
     }
 
     @GetMapping("/dashboard")

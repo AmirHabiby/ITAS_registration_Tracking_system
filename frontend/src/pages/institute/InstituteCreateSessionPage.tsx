@@ -4,6 +4,7 @@ import {
   AlignRightOutlined,
   AppstoreOutlined,
   BankOutlined,
+  BarChartOutlined,
   BoldOutlined,
   CalendarOutlined,
   CheckCircleOutlined,
@@ -23,10 +24,12 @@ import {
   PlusOutlined,
   RedoOutlined,
   ReloadOutlined,
+  SafetyCertificateOutlined,
   ScissorOutlined,
   SearchOutlined,
   TableOutlined,
   ThunderboltOutlined,
+  TrophyOutlined,
   UnderlineOutlined,
   UndoOutlined,
   UnorderedListOutlined,
@@ -60,6 +63,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import instituteDefaultLogo from "../../assets/logo_no_bg.png";
 import { useAuth } from "../../hooks/useAuth";
+import { PracticeQuestionsView } from "../../components/PracticeQuestionsView";
 import {
   portalService,
   type Training,
@@ -67,6 +71,8 @@ import {
   type InstituteSessionMaterial,
   type InstituteSessionChecklist,
   type CreateInstituteSessionPayload,
+  type PracticeQuestion,
+  type PracticeQuestionReportItem,
 } from "../../services/portalService";
 
 export type SessionStatus = "ACTIVE" | "COMPLETED" | "DRAFT";
@@ -245,8 +251,10 @@ export function InstituteCreateSessionPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTabParam = searchParams.get("tab");
-  const activeTab: "assign" | "active" | "completed" =
-    currentTabParam === "active" || currentTabParam === "completed"
+  const activeTab: "assign" | "active" | "completed" | "practice-report" =
+    currentTabParam === "active" ||
+    currentTabParam === "completed" ||
+    currentTabParam === "practice-report"
       ? currentTabParam
       : "assign";
 
@@ -267,6 +275,11 @@ export function InstituteCreateSessionPage() {
   const [completedTrainingFilter, setCompletedTrainingFilter] = useState<string>("ALL");
   const [completedSearchQuery, setCompletedSearchQuery] = useState<string>("");
 
+  // Practice Question Report States
+  const [reportSearchQuery, setReportSearchQuery] = useState<string>("");
+  const [reportTrainingFilter, setReportTrainingFilter] = useState<string>("ALL");
+  const [enrollments, setEnrollments] = useState<any[]>([]);
+
   // Accordion Expand State: mapped by session id
   const [expandedSessionIds, setExpandedSessionIds] = useState<Record<string, boolean>>({});
 
@@ -275,23 +288,30 @@ export function InstituteCreateSessionPage() {
   const [currentSessionForAttach, setCurrentSessionForAttach] = useState<CreatedSession | null>(null);
   const [attachForm] = Form.useForm<{ name: string; url: string }>();
 
-  // Generate Practice Question Modal State (Frontend only)
+  // Generate Practice Question Modal State
   const [generateQuestionModalVisible, setGenerateQuestionModalVisible] = useState(false);
   const [selectedSessionForQuestions, setSelectedSessionForQuestions] = useState<CreatedSession | null>(null);
   const [selectedMaterialForQuestions, setSelectedMaterialForQuestions] = useState<InstituteSessionMaterial | null>(null);
   const [questionCount, setQuestionCount] = useState<number>(5);
-  const [questionType, setQuestionType] = useState<string>("MCQ");
-  const [questionDifficulty, setQuestionDifficulty] = useState<string>("INTERMEDIATE");
   const [generatingQuestions, setGeneratingQuestions] = useState<boolean>(false);
-  const [generatedQuestionsList, setGeneratedQuestionsList] = useState<Array<{
-    id: number;
-    question: string;
-    options?: string[];
-    correctAnswer: string;
-    explanation: string;
-  }> | null>(null);
+  const [publishingQuestions, setPublishingQuestions] = useState<boolean>(false);
+  const [reviewQuestionsList, setReviewQuestionsList] = useState<PracticeQuestion[] | null>(null);
 
   const [sessions, setSessions] = useState<CreatedSession[]>([]);
+  const [practiceReports, setPracticeReports] = useState<PracticeQuestionReportItem[]>([]);
+  const [loadingReports, setLoadingReports] = useState<boolean>(false);
+
+  const fetchPracticeReports = async () => {
+    setLoadingReports(true);
+    try {
+      const res = await portalService.listInstitutePracticeReports();
+      setPracticeReports(res.data || []);
+    } catch {
+      // non-blocking
+    } finally {
+      setLoadingReports(false);
+    }
+  };
 
   useEffect(() => {
     portalService
@@ -331,10 +351,24 @@ export function InstituteCreateSessionPage() {
 
   useEffect(() => {
     void fetchSessions();
+    void fetchPracticeReports();
+    portalService
+      .listInstituteEnrollments()
+      .then((res) => {
+        if (res.data) {
+          setEnrollments(res.data);
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
   }, [currentInstituteName, currentInstituteLogo]);
 
-  const handleTabChange = (tab: "assign" | "active" | "completed") => {
+  const handleTabChange = (tab: "assign" | "active" | "completed" | "practice-report") => {
     setSearchParams({ tab });
+    if (tab === "practice-report") {
+      void fetchPracticeReports();
+    }
   };
 
   const activeSessions = useMemo(() => {
@@ -363,6 +397,22 @@ export function InstituteCreateSessionPage() {
     });
     return list;
   }, [trainings, sessions]);
+
+  const filteredPracticeReports = useMemo(() => {
+    return practiceReports.filter((r) => {
+      const matchTraining =
+        reportTrainingFilter === "ALL" ||
+        r.trainingId === reportTrainingFilter ||
+        r.training === reportTrainingFilter;
+      const matchSearch =
+        !reportSearchQuery.trim() ||
+        (r.userName || "").toLowerCase().includes(reportSearchQuery.toLowerCase()) ||
+        (r.userEmail || "").toLowerCase().includes(reportSearchQuery.toLowerCase()) ||
+        (r.training || "").toLowerCase().includes(reportSearchQuery.toLowerCase()) ||
+        (r.session || "").toLowerCase().includes(reportSearchQuery.toLowerCase());
+      return matchTraining && matchSearch;
+    });
+  }, [practiceReports, reportTrainingFilter, reportSearchQuery]);
 
   const filteredActiveSessions = useMemo(() => {
     return activeSessions.filter((s) => {
@@ -581,59 +631,78 @@ export function InstituteCreateSessionPage() {
     }
   }
 
-  function openGenerateQuestionsModal(session: CreatedSession, material?: InstituteSessionMaterial) {
+  async function openGenerateQuestionsModal(session: CreatedSession, material?: InstituteSessionMaterial) {
     setSelectedSessionForQuestions(session);
     setSelectedMaterialForQuestions(material ?? null);
-    setGeneratedQuestionsList(null);
     setGeneratingQuestions(false);
     setGenerateQuestionModalVisible(true);
+
+    try {
+      const res = await portalService.listInstituteSessionPracticeQuestions(session.id);
+      if (res.data && res.data.length > 0) {
+        setReviewQuestionsList(res.data);
+      } else {
+        setReviewQuestionsList(null);
+      }
+    } catch {
+      setReviewQuestionsList(null);
+    }
   }
 
-  function handleTriggerGenerateQuestions() {
+  async function handleTriggerGenerateQuestions() {
+    if (!selectedSessionForQuestions) return;
     setGeneratingQuestions(true);
-    setTimeout(() => {
+    message.loading({
+      content: "Sending material PDF to Gemini AI... Please wait a couple of minutes while the practice questions are generated.",
+      key: "gemini-wait",
+      duration: 120,
+    });
+
+    try {
+      const res = await portalService.generateInstituteSessionPracticeQuestions(
+        selectedSessionForQuestions.id,
+        selectedMaterialForQuestions?.id,
+        questionCount
+      );
+      if (res.data && res.data.length > 0) {
+        setReviewQuestionsList(res.data);
+        message.success({
+          content: "Gemini AI has finished generating your practice questions! Please review the questions below and click 'Publish Practice Questions' when ready.",
+          key: "gemini-wait",
+          duration: 6,
+        });
+      }
+    } catch (err: any) {
+      message.error({
+        content: "Failed to generate practice questions. Please check connection and try again.",
+        key: "gemini-wait",
+      });
+    } finally {
       setGeneratingQuestions(false);
-      const materialName = selectedMaterialForQuestions?.name || selectedSessionForQuestions?.title || "Session Material";
-      setGeneratedQuestionsList([
-        {
-          id: 1,
-          question: `According to ${materialName}, what is the mandatory retention period for commercial tax invoices in the ITAS portal?`,
-          options: [
-            "A) 3 years from tax period close",
-            "B) 5 years from tax filing date",
-            "C) 10 years with electronic archive backup",
-            "D) 7 years for enterprise filers",
-          ],
-          correctAnswer: "C) 10 years with electronic archive backup",
-          explanation: "Per statutory ITAS record retention directives, all primary VAT and corporate tax invoices must be preserved for 10 years.",
-        },
-        {
-          id: 2,
-          question: "Which validation check is performed automatically when an accredited representative submits quarterly Withholding Tax statements?",
-          options: [
-            "A) TIN active compliance cross-matching",
-            "B) Automatic tariff duty waiver",
-            "C) Foreign exchange quota clearance",
-            "D) Instant penalty discharge",
-          ],
-          correctAnswer: "A) TIN active compliance cross-matching",
-          explanation: "The ITAS automation engine executes a real-time TIN validation against national registry records before ledger acceptance.",
-        },
-        {
-          id: 3,
-          question: "What procedure must an instructor or representative follow if a discrepancy is detected in the session case assessment?",
-          options: [
-            "A) File an administrative revision ticket via portal",
-            "B) Delete and resubmit original filing without notice",
-            "C) Request cash tax refund at regional bureau",
-            "D) Manually bypass checksum verification",
-          ],
-          correctAnswer: "A) File an administrative revision ticket via portal",
-          explanation: "All audit discrepancies require a digitally signed administrative revision ticket with supporting session workbooks.",
-        },
-      ]);
-      message.success("Practice questions successfully generated from attached material.");
-    }, 700);
+    }
+  }
+
+  async function handlePublishQuestions() {
+    if (!selectedSessionForQuestions || !reviewQuestionsList) return;
+    setPublishingQuestions(true);
+    try {
+      await portalService.publishInstituteSessionPracticeQuestions(
+        selectedSessionForQuestions.id,
+        reviewQuestionsList
+      );
+      message.success("Practice questions published successfully! Subscribed representatives will now be able to see and practice these questions.");
+      setGenerateQuestionModalVisible(false);
+    } catch {
+      message.error("Failed to publish practice questions.");
+    } finally {
+      setPublishingQuestions(false);
+    }
+  }
+
+  function handleUpdateQuestion(updated: PracticeQuestion) {
+    setReviewQuestionsList((prev) =>
+      prev ? prev.map((q) => (q.id === updated.id ? updated : q)) : null
+    );
   }
 
   /**
@@ -1169,6 +1238,46 @@ export function InstituteCreateSessionPage() {
               {completedSessions.length}
             </span>
           </Button>
+
+          {/* 4. Practice Question Report Button */}
+          <Button
+            type={activeTab === "practice-report" ? "primary" : "default"}
+            icon={<FileTextOutlined />}
+            onClick={() => handleTabChange("practice-report")}
+            className="session-navbar-btn"
+            style={{
+              fontWeight: 600,
+              fontSize: 13,
+              height: 38,
+              borderRadius: 8,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              backgroundColor: activeTab === "practice-report" ? "#BE5103" : "#ffffff",
+              borderColor: activeTab === "practice-report" ? "#BE5103" : "#d1d5db",
+              color: activeTab === "practice-report" ? "#ffffff" : "#334155",
+              boxShadow: activeTab === "practice-report" ? "0 2px 6px rgba(190, 81, 3, 0.28)" : "none",
+              cursor: "pointer",
+            }}
+          >
+            <span>Practice question Report</span>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 11,
+                fontWeight: 700,
+                padding: "1px 8px",
+                borderRadius: 12,
+                backgroundColor: activeTab === "practice-report" ? "#ffffff" : "#ffedd5",
+                color: activeTab === "practice-report" ? "#BE5103" : "#9a3412",
+                minWidth: 20,
+              }}
+            >
+              {practiceReports.length}
+            </span>
+          </Button>
         </div>
       </div>
 
@@ -1178,11 +1287,11 @@ export function InstituteCreateSessionPage() {
       {activeTab === "assign" && (
         <div className="session-tab-view-assign">
           {/* Main Title */}
-          <div style={{ marginBottom: 24 }}>
+          <div style={{ marginBottom: 20 }}>
             <Typography.Title
               level={3}
               style={{
-                margin: "0 0 6px 0",
+                margin: 0,
                 fontSize: 22,
                 fontWeight: 700,
                 color: "#0f172a",
@@ -1191,9 +1300,6 @@ export function InstituteCreateSessionPage() {
             >
               Create new session
             </Typography.Title>
-            <Typography.Text style={{ color: "#64748b", fontSize: 14 }}>
-              Schedule live webinar links, assign syllabus topics, and publish online classrooms for candidate cohorts.
-            </Typography.Text>
           </div>
 
           {/* Form Container */}
@@ -1893,7 +1999,7 @@ export function InstituteCreateSessionPage() {
               }}
             >
               <div>
-                <Space align="center" size={8} style={{ marginBottom: 4 }}>
+                <Space align="center" size={8}>
                   <PlayCircleOutlined style={{ color: "#0284c7", fontSize: 20 }} />
                   <Typography.Title
                     level={3}
@@ -1905,12 +2011,6 @@ export function InstituteCreateSessionPage() {
                     {activeSessions.length} Online Sessions
                   </Tag>
                 </Space>
-                <Typography.Paragraph
-                  type="secondary"
-                  style={{ margin: 0, fontSize: 14, color: "#64748b", maxWidth: 640 }}
-                >
-                  View live and upcoming sessions scheduled for your candidate cohorts. Filter by a specific training below or click any session card to inspect syllabus topics, check milestones, and join webinars.
-                </Typography.Paragraph>
               </div>
 
               <Button
@@ -2064,7 +2164,7 @@ export function InstituteCreateSessionPage() {
               }}
             >
               <div>
-                <Space align="center" size={8} style={{ marginBottom: 4 }}>
+                <Space align="center" size={8}>
                   <CheckCircleOutlined style={{ color: "#059669", fontSize: 20 }} />
                   <Typography.Title
                     level={3}
@@ -2076,12 +2176,6 @@ export function InstituteCreateSessionPage() {
                     {completedSessions.length} Concluded
                   </Tag>
                 </Space>
-                <Typography.Paragraph
-                  type="secondary"
-                  style={{ margin: 0, fontSize: 14, color: "#64748b", maxWidth: 640 }}
-                >
-                  Historical archive of all completed and delivered training sessions, past lectures, candidate workshops, and meeting logs.
-                </Typography.Paragraph>
               </div>
 
               <Button
@@ -2239,6 +2333,324 @@ export function InstituteCreateSessionPage() {
       )}
 
       {/* =========================================================
+          VIEW 4: PRACTICE QUESTION REPORT TABLE
+          ========================================================= */}
+      {activeTab === "practice-report" && (
+        <div className="session-tab-view-practice-report">
+          {/* Header Title */}
+          <div style={{ marginBottom: 20 }}>
+            <Typography.Title
+              level={3}
+              style={{
+                margin: 0,
+                fontSize: 22,
+                fontWeight: 700,
+                color: "#0f172a",
+                letterSpacing: "-0.01em",
+              }}
+            >
+              Practice Question Reports
+            </Typography.Title>
+          </div>
+
+          {/* KPI Summary Cards */}
+          {(() => {
+            const totalSubmissions = practiceReports.length;
+            const avgScore = totalSubmissions > 0
+              ? Math.round(practiceReports.reduce((acc, curr) => acc + curr.scorePercent, 0) / totalSubmissions)
+              : 0;
+            const perfectCount = practiceReports.filter((r) => r.scorePercent === 100).length;
+            const passingCount = practiceReports.filter((r) => r.scorePercent >= 70).length;
+            const passingRate = totalSubmissions > 0
+              ? Math.round((passingCount / totalSubmissions) * 100)
+              : 0;
+
+            const metricCards = [
+              {
+                key: "totalSubmissions",
+                label: "Total Submissions",
+                value: totalSubmissions.toLocaleString(),
+                caption: "Single attempt recorded",
+                icon: <FileTextOutlined />,
+                accentColor: "#ffd666",
+                accentBorder: "rgba(255, 214, 102, 0.45)",
+                iconBg: "rgba(255, 214, 102, 0.22)",
+              },
+              {
+                key: "averageScore",
+                label: "Average Score",
+                value: `${avgScore}%`,
+                caption: "Across completed exercises",
+                icon: <BarChartOutlined />,
+                accentColor: "#69c0ff",
+                accentBorder: "rgba(105, 192, 255, 0.45)",
+                iconBg: "rgba(105, 192, 255, 0.22)",
+              },
+              {
+                key: "perfectMastery",
+                label: "100% Mastery",
+                value: perfectCount.toLocaleString(),
+                caption: "Perfect scores achieved",
+                icon: <TrophyOutlined />,
+                accentColor: "#95de64",
+                accentBorder: "rgba(149, 222, 100, 0.45)",
+                iconBg: "rgba(149, 222, 100, 0.22)",
+              },
+              {
+                key: "passingRate",
+                label: "Passing Rate (≥ 70%)",
+                value: `${passingRate}%`,
+                caption: "Qualified benchmark met",
+                icon: <SafetyCertificateOutlined />,
+                accentColor: "#ff85c0",
+                accentBorder: "rgba(255, 133, 192, 0.45)",
+                iconBg: "rgba(255, 133, 192, 0.22)",
+              },
+            ];
+
+            return (
+              <Row gutter={[16, 16]} className="dashboard-cards-row practice-report-metric-row" style={{ marginBottom: 24, width: "100%" }}>
+                {metricCards.map((metric) => (
+                  <Col xs={24} sm={12} xl={6} key={metric.key} style={{ display: "flex" }}>
+                    <Card
+                      className="admin-dashboard-metric-card practice-report-metric-card"
+                      style={{
+                        width: "100%",
+                        borderColor: metric.accentBorder,
+                        borderLeftColor: metric.accentColor,
+                      }}
+                    >
+                      <div className="admin-dashboard-metric-inner">
+                        <div className="admin-dashboard-metric-info">
+                          <span className="admin-dashboard-metric-label">{metric.label}</span>
+                          <span className="admin-dashboard-metric-number">
+                            {metric.value}
+                          </span>
+                          <span className="institute-metric-subtext">
+                            {metric.caption}
+                          </span>
+                        </div>
+                        <div
+                          className="admin-dashboard-metric-icon-circle"
+                          style={{
+                            backgroundColor: metric.iconBg,
+                            color: "#ffffff",
+                          }}
+                        >
+                          {metric.icon}
+                        </div>
+                      </div>
+                    </Card>
+                  </Col>
+                ))}
+              </Row>
+            );
+          })()}
+
+          {/* Filter Bar */}
+          <div
+            style={{
+              background: "#ffffff",
+              border: "1px solid #e2e8f0",
+              borderRadius: 12,
+              padding: "16px 20px",
+              marginBottom: 20,
+              boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)",
+            }}
+          >
+            <Row gutter={[16, 16]} align="middle" justify="space-between">
+              <Col xs={24} md={10}>
+                <Input
+                  size="large"
+                  placeholder="Search by representative name, training, or session..."
+                  prefix={<SearchOutlined style={{ color: "#94a3b8" }} />}
+                  value={reportSearchQuery}
+                  onChange={(e) => setReportSearchQuery(e.target.value)}
+                  allowClear
+                  style={{ borderRadius: 8 }}
+                />
+              </Col>
+              <Col xs={24} md={14} style={{ display: "flex", gap: 12, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Select
+                  size="large"
+                  style={{ minWidth: 260 }}
+                  value={reportTrainingFilter}
+                  onChange={(val) => setReportTrainingFilter(val)}
+                  options={[
+                    { value: "ALL", label: `All Trainings (${practiceReports.length} records)` },
+                    ...availableTrainings.map((t) => ({
+                      value: t.id,
+                      label: t.title,
+                    })),
+                  ]}
+                />
+                <Button
+                  size="large"
+                  icon={<ReloadOutlined />}
+                  onClick={() => {
+                    setReportSearchQuery("");
+                    setReportTrainingFilter("ALL");
+                    void fetchPracticeReports();
+                  }}
+                  style={{ borderRadius: 8 }}
+                >
+                  Reset
+                </Button>
+              </Col>
+            </Row>
+          </div>
+
+          {/* Display Table with required columns: ["User Name(for the reprsentatives name)", "Training", "Session", "Score"] */}
+          <Card
+            bordered={false}
+            style={{
+              borderRadius: 12,
+              border: "1px solid #e2e8f0",
+              boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+              overflow: "hidden",
+            }}
+            bodyStyle={{ padding: 0 }}
+          >
+            <Table
+              dataSource={filteredPracticeReports}
+              rowKey="id"
+              loading={loadingReports}
+              columns={[
+                {
+                  title: "User Name(for the reprsentatives name)",
+                  dataIndex: "userName",
+                  key: "userName",
+                  sorter: (a, b) => a.userName.localeCompare(b.userName),
+                  render: (userName: string, record: any) => (
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <div
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: "50%",
+                          backgroundColor: "#fff7ed",
+                          color: "#BE5103",
+                          border: "1.5px solid #fed7aa",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontWeight: 800,
+                          fontSize: 14,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {(userName || "R").charAt(0).toUpperCase()}
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 700, color: "#0f172a", fontSize: 14 }}>
+                          {userName || "Representative"}
+                        </div>
+                        {record.userEmail && (
+                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                            {record.userEmail}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  title: "Training",
+                  dataIndex: "training",
+                  key: "training",
+                  sorter: (a, b) => (a.training || "").localeCompare(b.training || ""),
+                  render: (training: string) => (
+                    <div>
+                      <span style={{ fontWeight: 600, color: "#1e293b", fontSize: 13.5 }}>
+                        {training || "-"}
+                      </span>
+                    </div>
+                  ),
+                },
+                {
+                  title: "Session",
+                  dataIndex: "session",
+                  key: "session",
+                  sorter: (a, b) => (a.session || "").localeCompare(b.session || ""),
+                  render: (session: string, record: any) => (
+                    <div>
+                      <div style={{ fontWeight: 600, color: "#0f172a", fontSize: 13.5 }}>
+                        {session || "-"}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 2 }}>
+                        Submitted: {record.submittedAt ? dayjs(record.submittedAt).format("YYYY-MM-DD HH:mm") : "-"}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  title: "Score",
+                  dataIndex: "score",
+                  key: "score",
+                  sorter: (a, b) => a.scorePercent - b.scorePercent,
+                  render: (_: any, record: any) => {
+                    const displayScore = record.formattedScore || `${record.score} / ${record.totalQuestions} (${record.scorePercent}%)`;
+                    const isPerfect = record.scorePercent === 100;
+                    const isPassed = record.scorePercent >= 70;
+                    return (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <Tag
+                          color={isPerfect ? "green" : isPassed ? "blue" : "orange"}
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 700,
+                            padding: "4px 12px",
+                            borderRadius: 8,
+                            margin: 0,
+                          }}
+                        >
+                          {displayScore}
+                        </Tag>
+                        {isPerfect ? (
+                          <Tag color="gold" style={{ fontSize: 11, fontWeight: 700, borderRadius: 6, margin: 0 }}>
+                            ★ Perfect
+                          </Tag>
+                        ) : isPassed ? (
+                          <Tag color="cyan" style={{ fontSize: 11, fontWeight: 600, borderRadius: 6, margin: 0 }}>
+                            Passed
+                          </Tag>
+                        ) : (
+                          <Tag color="default" style={{ fontSize: 11, borderRadius: 6, margin: 0 }}>
+                            Review
+                          </Tag>
+                        )}
+                      </div>
+                    );
+                  },
+                },
+              ]}
+              pagination={{
+                pageSize: 10,
+                showSizeChanger: true,
+                showTotal: (total, range) => `${range[0]}-${range[1]} of ${total} records`,
+              }}
+              locale={{
+                emptyText: (
+                  <Empty
+                    description={
+                      <div>
+                        <Typography.Title level={5} style={{ color: "#334155", marginBottom: 4 }}>
+                          No Practice Question Submissions Found
+                        </Typography.Title>
+                        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                          No candidate records match your current search and filter criteria.
+                        </Typography.Text>
+                      </div>
+                    }
+                  />
+                ),
+              }}
+            />
+          </Card>
+        </div>
+      )}
+
+      {/* =========================================================
           Attach Material Modal
           ========================================================= */}
       <Modal
@@ -2274,7 +2686,7 @@ export function InstituteCreateSessionPage() {
       </Modal>
 
       {/* =========================================================
-          Generate Practice Questions Modal (Frontend Only)
+          Generate Practice Questions Modal (Gemini AI Powered)
           ========================================================= */}
       <Modal
         title={
@@ -2284,29 +2696,31 @@ export function InstituteCreateSessionPage() {
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                width: 32,
-                height: 32,
+                width: 34,
+                height: 34,
                 borderRadius: 8,
                 backgroundColor: "#fff7ed",
                 color: "#BE5103",
                 border: "1px solid #ffedd5",
               }}
             >
-              <ThunderboltOutlined style={{ fontSize: 16 }} />
+              <ThunderboltOutlined style={{ fontSize: 17 }} />
             </span>
             <div>
               <div style={{ fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-                Generate Practice Questions
+                {reviewQuestionsList ? "Review & Publish Practice Questions" : "Generate Practice Questions (MCQ)"}
               </div>
               <div style={{ fontSize: 12, fontWeight: 400, color: "#64748b" }}>
-                AI-assisted question generation derived from attached session material
+                {reviewQuestionsList
+                  ? "Review generated questions, edit text or correct answers, and publish to trainees"
+                  : "AI question generator powered by Google Gemini"}
               </div>
             </div>
           </div>
         }
         open={generateQuestionModalVisible}
         onCancel={() => setGenerateQuestionModalVisible(false)}
-        width={720}
+        width={760}
         footer={[
           <Button
             key="close"
@@ -2315,40 +2729,49 @@ export function InstituteCreateSessionPage() {
           >
             Close
           </Button>,
-          generatedQuestionsList ? (
+          reviewQuestionsList ? (
             <Button
-              key="copy"
-              icon={<CopyOutlined />}
-              onClick={() => {
-                const text = generatedQuestionsList
-                  .map(
-                    (q, idx) =>
-                      `Q${idx + 1}: ${q.question}\n${(q.options || []).join("\n")}\nAnswer: ${q.correctAnswer}\nExplanation: ${q.explanation}\n`
-                  )
-                  .join("\n");
-                navigator.clipboard?.writeText(text);
-                message.success("Practice questions copied to clipboard!");
-              }}
+              key="regen"
+              onClick={handleTriggerGenerateQuestions}
+              loading={generatingQuestions}
               style={{ borderRadius: 8 }}
             >
-              Copy Questions
+              Regenerate
             </Button>
           ) : null,
-          <Button
-            key="generate"
-            type="primary"
-            loading={generatingQuestions}
-            icon={<ThunderboltOutlined />}
-            style={{
-              backgroundColor: "#BE5103",
-              borderColor: "#BE5103",
-              fontWeight: 600,
-              borderRadius: 8,
-            }}
-            onClick={handleTriggerGenerateQuestions}
-          >
-            {generatedQuestionsList ? "Regenerate Questions" : "Generate practice question"}
-          </Button>,
+          reviewQuestionsList ? (
+            <Button
+              key="publish"
+              type="primary"
+              loading={publishingQuestions}
+              icon={<CheckCircleOutlined />}
+              style={{
+                backgroundColor: "#BE5103",
+                borderColor: "#BE5103",
+                fontWeight: 700,
+                borderRadius: 8,
+              }}
+              onClick={handlePublishQuestions}
+            >
+              Publish Practice Questions
+            </Button>
+          ) : (
+            <Button
+              key="generate"
+              type="primary"
+              loading={generatingQuestions}
+              icon={<ThunderboltOutlined />}
+              style={{
+                backgroundColor: "#BE5103",
+                borderColor: "#BE5103",
+                fontWeight: 600,
+                borderRadius: 8,
+              }}
+              onClick={handleTriggerGenerateQuestions}
+            >
+              Generate practice question
+            </Button>
+          ),
         ]}
       >
         <div style={{ marginTop: 12 }}>
@@ -2366,10 +2789,10 @@ export function InstituteCreateSessionPage() {
               <PaperClipOutlined style={{ color: "#BE5103", fontSize: 16, marginTop: 3 }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Source Material
+                  Attached Source Material
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: "#0f172a", marginTop: 2 }}>
-                  {selectedMaterialForQuestions?.name || "Session Core Syllabus & Materials"}
+                  {selectedMaterialForQuestions?.name || selectedSessionForQuestions?.title || "Session Material"}
                 </div>
                 <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
                   Session: <span style={{ fontWeight: 600 }}>{selectedSessionForQuestions?.title}</span> • Training:{" "}
@@ -2381,213 +2804,133 @@ export function InstituteCreateSessionPage() {
             </div>
           </div>
 
-          {/* Question Configuration Controls */}
-          <div
-            style={{
-              background: "#ffffff",
-              border: "1px solid #e2e8f0",
-              borderRadius: 10,
-              padding: "16px",
-              marginBottom: 16,
-            }}
-          >
-            <Row gutter={[16, 16]}>
-              <Col xs={24} sm={8}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>
-                  Question Count
-                </div>
-                <Select
-                  value={questionCount}
-                  onChange={(val) => setQuestionCount(val)}
-                  style={{ width: "100%" }}
-                  options={[
-                    { value: 3, label: "3 Questions" },
-                    { value: 5, label: "5 Questions" },
-                    { value: 10, label: "10 Questions" },
-                  ]}
-                />
-              </Col>
-              <Col xs={24} sm={8}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>
-                  Question Format
-                </div>
-                <Select
-                  value={questionType}
-                  onChange={(val) => setQuestionType(val)}
-                  style={{ width: "100%" }}
-                  options={[
-                    { value: "MCQ", label: "Multiple Choice (MCQ)" },
-                    { value: "TF", label: "True / False" },
-                    { value: "CASE", label: "Scenario / Case Study" },
-                  ]}
-                />
-              </Col>
-              <Col xs={24} sm={8}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>
-                  Difficulty Level
-                </div>
-                <Select
-                  value={questionDifficulty}
-                  onChange={(val) => setQuestionDifficulty(val)}
-                  style={{ width: "100%" }}
-                  options={[
-                    { value: "FOUNDATION", label: "Foundation (Basic)" },
-                    { value: "INTERMEDIATE", label: "Intermediate" },
-                    { value: "ADVANCED", label: "Advanced ITAS Rules" },
-                  ]}
-                />
-              </Col>
-            </Row>
-          </div>
-
-          {/* Generated Question Preview or Empty Prompt */}
+          {/* If generating, display waiting screen requested by user */}
           {generatingQuestions ? (
             <div
               style={{
                 textAlign: "center",
-                padding: "36px 20px",
+                padding: "48px 24px",
                 background: "#fafafa",
-                borderRadius: 10,
-                border: "1px dashed #cbd5e1",
+                borderRadius: 12,
+                border: "1.5px dashed #cbd5e1",
               }}
             >
               <Spin size="large" />
-              <div style={{ marginTop: 12, fontSize: 14, fontWeight: 600, color: "#334155" }}>
-                Analyzing attached material & generating practice questions...
+              <div style={{ marginTop: 18, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
+                Sending PDF to Gemini AI...
               </div>
-              <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-                Extracting compliance criteria and key exam topics
-              </div>
-            </div>
-          ) : generatedQuestionsList ? (
-            <div style={{ maxHeight: 380, overflowY: "auto", paddingRight: 4 }}>
               <div
                 style={{
-                  fontSize: 13,
-                  fontWeight: 700,
-                  color: "#0f172a",
-                  marginBottom: 10,
+                  fontSize: 13.5,
+                  color: "#BE5103",
+                  fontWeight: 600,
+                  marginTop: 8,
+                  background: "#fff7ed",
+                  display: "inline-block",
+                  padding: "6px 14px",
+                  borderRadius: 20,
+                  border: "1px solid #ffedd5",
+                }}
+              >
+                Please wait a couple of minutes while the practice questions are being generated
+              </div>
+              <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 12, maxWidth: 500, margin: "12px auto 0 auto", lineHeight: 1.5 }}>
+                Gemini is extracting key concepts from the attached material, cross-referencing statutory ITAS regulations, and generating standard multiple-choice questions with hints and detailed explanations.
+              </div>
+            </div>
+          ) : reviewQuestionsList ? (
+            /* Review & Edit Screen matching user's uploaded UI format */
+            <div>
+              <div
+                style={{
+                  background: "#f0fdf4",
+                  border: "1px solid #bbf7d0",
+                  borderRadius: 10,
+                  padding: "10px 14px",
+                  marginBottom: 18,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
                 }}
               >
-                <span>Generated Questions ({generatedQuestionsList.length})</span>
-                <Tag color="orange" style={{ fontWeight: 600 }}>
-                  Ready for Session Practice
+                <div style={{ fontSize: 13, color: "#166534", fontWeight: 600 }}>
+                  ✓ {reviewQuestionsList.length} Practice MCQs Generated. Review, edit if needed, and click <strong>Publish</strong> so enrolled representatives can view them.
+                </div>
+                <Tag color="green" style={{ fontWeight: 700, borderRadius: 6, margin: 0 }}>
+                  Ready to Publish
                 </Tag>
               </div>
 
-              <Space direction="vertical" size={14} style={{ width: "100%" }}>
-                {generatedQuestionsList.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    style={{
-                      background: "#ffffff",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: 10,
-                      padding: "14px 16px",
-                      boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                      <span
-                        style={{
-                          backgroundColor: "#fff7ed",
-                          color: "#BE5103",
-                          fontWeight: 700,
-                          fontSize: 12,
-                          padding: "2px 8px",
-                          borderRadius: 6,
-                          border: "1px solid #ffedd5",
-                          flexShrink: 0,
-                        }}
-                      >
-                        Q{idx + 1}
-                      </span>
-                      <div style={{ fontSize: 13.5, fontWeight: 600, color: "#1e293b", lineHeight: 1.5 }}>
-                        {item.question}
-                      </div>
-                    </div>
-
-                    {item.options && (
-                      <div style={{ marginTop: 10, paddingLeft: 30 }}>
-                        <Space direction="vertical" size={6} style={{ width: "100%" }}>
-                          {item.options.map((opt, oIdx) => {
-                            const isCorrect = opt === item.correctAnswer;
-                            return (
-                              <div
-                                key={oIdx}
-                                style={{
-                                  padding: "6px 10px",
-                                  borderRadius: 6,
-                                  fontSize: 12.5,
-                                  backgroundColor: isCorrect ? "#f0fdf4" : "#f8fafc",
-                                  border: isCorrect ? "1px solid #bbf7d0" : "1px solid #f1f5f9",
-                                  color: isCorrect ? "#15803d" : "#475569",
-                                  fontWeight: isCorrect ? 600 : 400,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "space-between",
-                                }}
-                              >
-                                <span>{opt}</span>
-                                {isCorrect && (
-                                  <Tag color="green" style={{ fontSize: 11, borderRadius: 4, margin: 0 }}>
-                                    Correct Answer
-                                  </Tag>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </Space>
-                      </div>
-                    )}
-
-                    <div
-                      style={{
-                        marginTop: 10,
-                        padding: "8px 12px",
-                        backgroundColor: "#f8fafc",
-                        borderRadius: 6,
-                        borderLeft: "3px solid #BE5103",
-                        fontSize: 12,
-                        color: "#475569",
-                      }}
-                    >
-                      <span style={{ fontWeight: 600, color: "#0f172a" }}>Explanation: </span>
-                      {item.explanation}
-                    </div>
-                  </div>
-                ))}
-              </Space>
+              <div style={{ maxHeight: 460, overflowY: "auto", paddingRight: 6 }}>
+                <PracticeQuestionsView
+                  questions={reviewQuestionsList}
+                  editable={true}
+                  onUpdateQuestion={handleUpdateQuestion}
+                />
+              </div>
             </div>
           ) : (
+            /* Configuration screen asking number of questions */
             <div
               style={{
-                textAlign: "center",
-                padding: "32px 20px",
-                background: "#f8fafc",
+                background: "#ffffff",
+                border: "1px solid #e2e8f0",
                 borderRadius: 10,
-                border: "1px dashed #cbd5e1",
+                padding: "24px",
+                textAlign: "left",
               }}
             >
-              <ThunderboltOutlined style={{ fontSize: 32, color: "#BE5103", marginBottom: 10 }} />
-              <div style={{ fontSize: 14, fontWeight: 600, color: "#1e293b" }}>
-                Ready to Generate Practice Questions
+              <div style={{ marginBottom: 20 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", marginBottom: 6 }}>
+                  Number of Practice Questions:
+                </div>
+                <div style={{ fontSize: 12.5, color: "#64748b", marginBottom: 12 }}>
+                  Questions will be generated strictly as Multiple Choice Questions (MCQs) with 4 options, a designated correct answer, a candidate hint, and a compliance explanation.
+                </div>
+                <Select
+                  value={questionCount}
+                  onChange={(val) => setQuestionCount(val)}
+                  style={{ width: 220 }}
+                  options={[
+                    { value: 3, label: "3 Questions" },
+                    { value: 5, label: "5 Questions (Recommended)" },
+                    { value: 10, label: "10 Questions" },
+                    { value: 15, label: "15 Questions" },
+                  ]}
+                />
               </div>
-              <div style={{ fontSize: 12, color: "#64748b", marginTop: 4, maxWidth: 440, margin: "4px auto 14px auto" }}>
-                Click below to parse the attached document syllabus and generate interactive practice questions for this session's participants.
+
+              <div
+                style={{
+                  padding: "14px 16px",
+                  background: "#fff7ed",
+                  border: "1px solid #fed7aa",
+                  borderRadius: 8,
+                  fontSize: 12.5,
+                  color: "#9a3412",
+                  marginBottom: 20,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <ThunderboltOutlined style={{ fontSize: 16, color: "#BE5103" }} />
+                <span>
+                  Clicking below will parse the attached document and transmit it to <strong>Gemini AI</strong>. Question generation typically takes 1 to 2 minutes.
+                </span>
               </div>
+
               <Button
                 type="primary"
+                size="large"
                 icon={<ThunderboltOutlined />}
                 style={{
                   backgroundColor: "#BE5103",
                   borderColor: "#BE5103",
-                  fontWeight: 600,
+                  fontWeight: 700,
                   borderRadius: 8,
-                  height: 36,
+                  height: 42,
+                  padding: "0 24px",
                 }}
                 onClick={handleTriggerGenerateQuestions}
               >
